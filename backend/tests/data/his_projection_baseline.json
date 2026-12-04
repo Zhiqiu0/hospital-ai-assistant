@@ -1,0 +1,841 @@
+{
+ "admission_note:empty": {
+  "diagnoses": [],
+  "full_text": "【主诉】\n[未填写，需补充]\n\n【现病史】\n[未填写，需补充]\n\n【既往史】\n[未填写，需补充]\n\n【过敏史】\n[未填写，需补充]\n\n【个人史】\n[未填写，需补充]\n\n【婚育史】\n[未填写，需补充]\n\n【月经史】\n[未填写，需补充]\n\n【家族史】\n[未填写，需补充]\n\n【病史陈述者】\n[未填写，需补充]\n\n【专项评估】\n· 疼痛评估（NRS评分）：[未填写，需补充]\n· VTE风险：[未填写，需补充]\n· 营养风险：[未填写，需补充]\n· 心理状态：[未填写，需补充]\n· 康复需求：[未填写，需补充]\n· 当前用药：[未填写，需补充]\n· 宗教信仰/饮食禁忌：[未填写，需补充]\n\n【体格检查】\n[未填写，需补充]\n\n【专科检查】\n[未填写，需补充]\n\n【辅助检查（入院前）】\n[未填写，需补充]\n\n【入院诊断】\n[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "",
+   "auxiliary_exam": "",
+   "chief_complaint": "",
+   "current_medications": "",
+   "family_history": "",
+   "history_informant": "",
+   "history_present_illness": "",
+   "marital_history": "",
+   "menstrual_history": "",
+   "past_history": "",
+   "personal_history": "",
+   "physical_exam": ""
+  },
+  "record_no": "1",
+  "record_type": "admission_note",
+  "status": "draft",
+  "visit_id": "std-admission_note-empty",
+  "vitals": {}
+ },
+ "admission_note:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "admission_diagnosis内容"
+   }
+  ],
+  "full_text": "【主诉】\nchief_complaint内容\n\n【现病史】\nhistory_present_illness内容\n\n【既往史】\npast_history内容\n\n【过敏史】\nallergy_history内容\n\n【个人史】\npersonal_history内容\n\n【婚育史】\nmarital_history内容\n\n【月经史】\nmenstrual_history内容\n\n【家族史】\nfamily_history内容\n\n【病史陈述者】\nhistory_informant内容\n\n【专项评估】\n· 疼痛评估（NRS评分）：pain_assessment内容\n· VTE风险：vte_risk内容\n· 营养风险：nutrition_assessment内容\n· 心理状态：psychology_assessment内容\n· 康复需求：rehabilitation_assessment内容\n· 当前用药：current_medications内容\n· 宗教信仰/饮食禁忌：religion_belief内容\n\n【体格检查】\nT:36.5℃ P:72次/分 R:18次/分 BP:120/80mmHg SpO₂:98%\nphysical_exam_text内容\n\n【专科检查】\nspecialist_exam内容\n\n【辅助检查（入院前）】\nauxiliary_exam内容\n\n【入院诊断】\nadmission_diagnosis内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "allergy_history内容",
+   "auxiliary_exam": "auxiliary_exam内容",
+   "chief_complaint": "chief_complaint内容",
+   "current_medications": "current_medications内容",
+   "family_history": "family_history内容",
+   "history_informant": "history_informant内容",
+   "history_present_illness": "history_present_illness内容",
+   "marital_history": "marital_history内容",
+   "menstrual_history": "menstrual_history内容",
+   "past_history": "past_history内容",
+   "personal_history": "personal_history内容",
+   "physical_exam": "physical_exam_text内容"
+  },
+  "record_no": "1",
+  "record_type": "admission_note",
+  "status": "draft",
+  "visit_id": "std-admission_note-filled",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72",
+   "respiration": "18",
+   "spo2": "98",
+   "temperature": "36.5"
+  }
+ },
+ "admission_note:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "【主诉】\n测试内容\n\n【现病史】\n测试内容\n\n【既往史】\n测试内容\n\n【过敏史】\n测试内容\n\n【个人史】\n测试内容\n\n【婚育史】\n测试内容\n\n【月经史】\n测试内容\n\n【家族史】\n测试内容\n\n【病史陈述者】\n测试内容\n\n【专项评估】\n· 疼痛评估（NRS评分）：测试内容\n· VTE风险：测试内容\n· 营养风险：测试内容\n· 心理状态：测试内容\n· 康复需求：测试内容\n· 当前用药：测试内容\n· 宗教信仰/饮食禁忌：测试内容\n\n【体格检查】\nT:[未测] P:72次/分 BP:120/80mmHg\n测试内容\n\n【专科检查】\n测试内容\n\n【辅助检查（入院前）】\n测试内容\n\n【入院诊断】\n测试内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "测试内容",
+   "auxiliary_exam": "测试内容",
+   "chief_complaint": "测试内容",
+   "current_medications": "测试内容",
+   "family_history": "测试内容",
+   "history_informant": "测试内容",
+   "history_present_illness": "测试内容",
+   "marital_history": "测试内容",
+   "menstrual_history": "测试内容",
+   "past_history": "测试内容",
+   "personal_history": "测试内容",
+   "physical_exam": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "admission_note",
+  "status": "draft",
+  "visit_id": "std-admission_note-same",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72"
+  }
+ },
+ "course_record:empty": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 病程记录\n\n患者病情记录：\n[未填写，需补充]\n\n查体：\n[未填写，需补充]\n\n辅助检查结果回报：\n[未填写，需补充]\n\n病情分析：\n[未填写，需补充]\n\n诊疗措施及调整：\n[未填写，需补充]\n\n注意事项：\n[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "",
+   "physical_exam": "",
+   "precautions": "",
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "course_record",
+  "status": "draft",
+  "visit_id": "std-course_record-empty",
+  "vitals": {}
+ },
+ "course_record:filled": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 病程记录\n\n患者病情记录：\npatient_complaint内容\n\n查体：\nphysical_exam_today内容\n\n辅助检查结果回报：\nauxiliary_results内容\n\n病情分析：\ncase_analysis内容\n\n诊疗措施及调整：\ntreatment_adjustment内容\n\n注意事项：\nprecautions内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "auxiliary_results内容",
+   "physical_exam": "physical_exam_today内容",
+   "precautions": "precautions内容",
+   "treatment_plan": "treatment_adjustment内容"
+  },
+  "record_no": "1",
+  "record_type": "course_record",
+  "status": "draft",
+  "visit_id": "std-course_record-filled",
+  "vitals": {}
+ },
+ "course_record:same": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 病程记录\n\n患者病情记录：\n测试内容\n\n查体：\n测试内容\n\n辅助检查结果回报：\n测试内容\n\n病情分析：\n测试内容\n\n诊疗措施及调整：\n测试内容\n\n注意事项：\n测试内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "测试内容",
+   "physical_exam": "测试内容",
+   "precautions": "测试内容",
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "course_record",
+  "status": "draft",
+  "visit_id": "std-course_record-same",
+  "vitals": {}
+ },
+ "discharge_record:empty": {
+  "diagnoses": [],
+  "full_text": "出院记录\n\n【主诉】\n[未填写，需补充]\n\n【入院情况】\n[未填写，需补充]\n\n【入院诊断】\n[未填写，需补充]\n\n【诊疗经过】\n[未填写，需补充]\n\n【出院情况】\n[未填写，需补充]\n\n【出院诊断】\n[未填写，需补充]\n\n【出院医嘱】\n[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "chief_complaint": "",
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "discharge_record",
+  "status": "draft",
+  "visit_id": "std-discharge_record-empty",
+  "vitals": {}
+ },
+ "discharge_record:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "discharge_diagnosis内容"
+   }
+  ],
+  "full_text": "出院记录\n\n【主诉】\nchief_complaint内容\n\n【入院情况】\nadmission_status内容\n\n【入院诊断】\nadmission_diagnosis内容\n\n【诊疗经过】\ntreatment_course内容\n\n【出院情况】\ndischarge_status内容\n\n【出院诊断】\ndischarge_diagnosis内容\n\n【出院医嘱】\ndischarge_advice内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "chief_complaint": "chief_complaint内容",
+   "treatment_plan": "discharge_advice内容"
+  },
+  "record_no": "1",
+  "record_type": "discharge_record",
+  "status": "draft",
+  "visit_id": "std-discharge_record-filled",
+  "vitals": {}
+ },
+ "discharge_record:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "出院记录\n\n【主诉】\n测试内容\n\n【入院情况】\n测试内容\n\n【入院诊断】\n测试内容\n\n【诊疗经过】\n测试内容\n\n【出院情况】\n测试内容\n\n【出院诊断】\n测试内容\n\n【出院医嘱】\n测试内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "chief_complaint": "测试内容",
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "discharge_record",
+  "status": "draft",
+  "visit_id": "std-discharge_record-same",
+  "vitals": {}
+ },
+ "emergency:empty": {
+  "diagnoses": [],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\n[未填写，需补充]\n\n【现病史】\n[未填写，需补充]\n\n【既往史】\n[未填写，需补充]\n\n【过敏史】\n[未填写，需补充]\n\n【体格检查】\n[未填写，需补充]\n重点体征：[未填写，需补充]\n\n【辅助检查】\n暂无\n\n【诊断】\n[未填写，需补充]\n\n【急诊处置】\n[未填写，需补充]\n\n【患者去向】\n[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "",
+   "auxiliary_exam": "暂无",
+   "chief_complaint": "",
+   "current_medications": "",
+   "family_history": "",
+   "followup_advice": "",
+   "history_informant": "",
+   "history_present_illness": "",
+   "marital_history": "",
+   "menstrual_history": "",
+   "observation_notes": "",
+   "onset_time": "3天前",
+   "past_history": "",
+   "patient_disposition": "",
+   "personal_history": "",
+   "physical_exam": "",
+   "precautions": "",
+   "pulse_condition": "",
+   "tcm_auscultation": "",
+   "tcm_inspection": "",
+   "tongue_coating": "",
+   "treatment_method": "",
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "emergency",
+  "status": "draft",
+  "visit_id": "std-emergency-empty",
+  "vitals": {}
+ },
+ "emergency:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "diagnosis内容"
+   }
+  ],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\nchief_complaint内容\n\n【现病史】\nhistory_present_illness内容\n\n【既往史】\npast_history内容\n\n【过敏史】\nallergy_history内容\n\n【体格检查】\nT:36.5℃ P:72次/分 R:18次/分 BP:120/80mmHg SpO₂:98%\n重点体征：physical_exam_text内容\n\n【辅助检查】\nauxiliary_exam内容\n\n【诊断】\ndiagnosis内容\n\n【急诊处置】\ntreatment_plan内容\n\n【急诊留观记录】\nobservation_notes内容\n\n【患者去向】\npatient_disposition内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "allergy_history内容",
+   "auxiliary_exam": "auxiliary_exam内容",
+   "chief_complaint": "chief_complaint内容",
+   "current_medications": "",
+   "family_history": "",
+   "followup_advice": "",
+   "history_informant": "",
+   "history_present_illness": "history_present_illness内容",
+   "marital_history": "",
+   "menstrual_history": "",
+   "observation_notes": "observation_notes内容",
+   "onset_time": "3天前",
+   "past_history": "past_history内容",
+   "patient_disposition": "patient_disposition内容",
+   "personal_history": "",
+   "physical_exam": "physical_exam_text内容",
+   "precautions": "",
+   "pulse_condition": "",
+   "tcm_auscultation": "",
+   "tcm_inspection": "",
+   "tongue_coating": "",
+   "treatment_method": "",
+   "treatment_plan": "treatment_plan内容"
+  },
+  "record_no": "1",
+  "record_type": "emergency",
+  "status": "draft",
+  "visit_id": "std-emergency-filled",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72",
+   "respiration": "18",
+   "spo2": "98",
+   "temperature": "36.5"
+  }
+ },
+ "emergency:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\n测试内容\n\n【现病史】\n测试内容\n\n【既往史】\n测试内容\n\n【过敏史】\n测试内容\n\n【体格检查】\nT:[未测] P:72次/分 BP:120/80mmHg\n重点体征：测试内容\n\n【辅助检查】\n测试内容\n\n【诊断】\n测试内容\n\n【急诊处置】\n测试内容\n\n【急诊留观记录】\n测试内容\n\n【患者去向】\n测试内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "测试内容",
+   "auxiliary_exam": "测试内容",
+   "chief_complaint": "测试内容",
+   "current_medications": "",
+   "family_history": "",
+   "followup_advice": "",
+   "history_informant": "",
+   "history_present_illness": "测试内容",
+   "marital_history": "",
+   "menstrual_history": "",
+   "observation_notes": "测试内容",
+   "onset_time": "3天前",
+   "past_history": "测试内容",
+   "patient_disposition": "测试内容",
+   "personal_history": "",
+   "physical_exam": "测试内容",
+   "precautions": "",
+   "pulse_condition": "",
+   "tcm_auscultation": "",
+   "tcm_inspection": "",
+   "tongue_coating": "",
+   "treatment_method": "",
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "emergency",
+  "status": "draft",
+  "visit_id": "std-emergency-same",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72"
+  }
+ },
+ "first_course_record:empty": {
+  "diagnoses": [],
+  "full_text": "首次病程记录\n\n【病例特点】\n[未填写，需补充]\n\n【初步诊断】\n[未填写，需补充]\n\n【中医辨证依据】\n[未填写，需补充]\n\n【拟诊讨论】\n[未填写，需补充]\n\n【诊疗计划】\n[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "first_course_record",
+  "status": "draft",
+  "visit_id": "std-first_course_record-empty",
+  "vitals": {}
+ },
+ "first_course_record:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "preliminary_diagnosis内容"
+   }
+  ],
+  "full_text": "首次病程记录\n\n【病例特点】\ncase_summary内容\n\n【初步诊断】\npreliminary_diagnosis内容\n\n【中医辨证依据】\ntcm_syndrome_analysis内容\n\n【拟诊讨论】\ndiagnosis_discussion内容\n\n【诊疗计划】\ntreatment_plan内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": "treatment_plan内容"
+  },
+  "record_no": "1",
+  "record_type": "first_course_record",
+  "status": "draft",
+  "visit_id": "std-first_course_record-filled",
+  "vitals": {}
+ },
+ "first_course_record:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "首次病程记录\n\n【病例特点】\n测试内容\n\n【初步诊断】\n测试内容\n\n【中医辨证依据】\n测试内容\n\n【拟诊讨论】\n测试内容\n\n【诊疗计划】\n测试内容",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "first_course_record",
+  "status": "draft",
+  "visit_id": "std-first_course_record-same",
+  "vitals": {}
+ },
+ "op_record:empty": {
+  "diagnoses": [],
+  "full_text": "手术记录\n\n手术日期：[未填写，需补充]\n手术开始时间：[未填写，需补充]\n手术结束时间：[未填写，需补充]\n术前诊断：[未填写，需补充]\n术后诊断：[未填写，需补充]\n手术名称：[未填写，需补充]\n手术医师：[未填写，需补充]\n麻醉：[未填写，需补充]\n护士：[未填写，需补充]\n\n【手术经过】\n[未填写，需补充]\n\n【术中情况】\n[未填写，需补充]\n\n术者签名：____\n记录医师：____\n记录日期：____年__月__日",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "op_record",
+  "status": "draft",
+  "visit_id": "std-op_record-empty",
+  "vitals": {}
+ },
+ "op_record:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "postop_diagnosis内容"
+   }
+  ],
+  "full_text": "手术记录\n\n手术日期：surgery_date内容\n手术开始时间：surgery_start_time内容\n手术结束时间：surgery_end_time内容\n术前诊断：preop_diagnosis内容\n术后诊断：postop_diagnosis内容\n手术名称：surgery_name内容\n手术医师：surgery_team内容\n麻醉：anesthesia内容\n护士：nurses内容\n\n【手术经过】\nsurgery_process内容\n\n【术中情况】\nintraop_status内容\n\n术者签名：____\n记录医师：____\n记录日期：____年__月__日",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "op_record",
+  "status": "draft",
+  "visit_id": "std-op_record-filled",
+  "vitals": {}
+ },
+ "op_record:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "手术记录\n\n手术日期：测试内容\n手术开始时间：测试内容\n手术结束时间：测试内容\n术前诊断：测试内容\n术后诊断：测试内容\n手术名称：测试内容\n手术医师：测试内容\n麻醉：测试内容\n护士：测试内容\n\n【手术经过】\n测试内容\n\n【术中情况】\n测试内容\n\n术者签名：____\n记录医师：____\n记录日期：____年__月__日",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "op_record",
+  "status": "draft",
+  "visit_id": "std-op_record-same",
+  "vitals": {}
+ },
+ "outpatient:empty": {
+  "diagnoses": [],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\n[未填写，需补充]\n\n【现病史】\n[未填写，需补充]\n\n【既往史】\n[未填写，需补充]\n\n【过敏史】\n[未填写，需补充]\n\n【个人史】\n[未填写，需补充]\n\n【月经史】\n[未填写，需补充]\n\n【家族史】\n[未填写，需补充]\n\n【体格检查】\n[未填写，需补充]\n望诊：[未填写，需补充]\n闻诊：[未填写，需补充]\n切诊·舌象：[未填写，需补充]\n切诊·脉象：[未填写，需补充]\n其余阳性体征：[未填写，需补充]\n\n【辨证分析】\n[未填写，需补充]\n\n【辅助检查】\n暂无\n\n【诊断】\n中医诊断：[未填写，需补充]\n西医诊断：[未填写，需补充]\n\n【治疗意见及措施】\n治则治法：[未填写，需补充]\n处理意见：[未填写，需补充]\n复诊建议：[未填写，需补充]",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "",
+   "auxiliary_exam": "暂无",
+   "chief_complaint": "",
+   "current_medications": "",
+   "family_history": "",
+   "followup_advice": "",
+   "history_informant": "",
+   "history_present_illness": "",
+   "marital_history": "",
+   "menstrual_history": "",
+   "observation_notes": "",
+   "onset_time": "3天前",
+   "past_history": "",
+   "patient_disposition": "",
+   "personal_history": "",
+   "physical_exam": "",
+   "precautions": "",
+   "pulse_condition": "",
+   "tcm_auscultation": "",
+   "tcm_inspection": "",
+   "tongue_coating": "",
+   "treatment_method": "",
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "outpatient",
+  "status": "draft",
+  "visit_id": "std-outpatient-empty",
+  "vitals": {}
+ },
+ "outpatient:filled": {
+  "diagnoses": [
+   {
+    "category": "tcm_disease",
+    "is_primary": true,
+    "name": "tcm_disease_diagnosis内容"
+   },
+   {
+    "category": "tcm_syndrome",
+    "is_primary": false,
+    "name": "tcm_syndrome_diagnosis内容"
+   },
+   {
+    "category": "western",
+    "is_primary": false,
+    "name": "western_diagnosis内容"
+   }
+  ],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\nchief_complaint内容\n\n【现病史】\nhistory_present_illness内容\n\n【既往史】\npast_history内容\n\n【过敏史】\nallergy_history内容\n\n【个人史】\npersonal_history内容\n\n【月经史】\nmenstrual_history内容\n\n【家族史】\nfamily_history内容\n\n【体格检查】\nT:36.5℃ P:72次/分 R:18次/分 BP:120/80mmHg SpO₂:98%\n望诊：tcm_inspection内容\n闻诊：tcm_auscultation内容\n切诊·舌象：tongue_coating内容\n切诊·脉象：pulse_condition内容\n其余阳性体征：physical_exam_text内容\n\n【辨证分析】\ntcm_syndrome_analysis内容\n\n【辅助检查】\nauxiliary_exam内容\n\n【诊断】\n中医诊断：tcm_disease_diagnosis内容 — tcm_syndrome_diagnosis内容\n西医诊断：western_diagnosis内容\n\n【治疗意见及措施】\n治则治法：treatment_method内容\n处理意见：treatment_plan内容\n复诊建议：followup_advice内容\n注意事项：precautions内容",
+  "is_tcm": true,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "allergy_history内容",
+   "auxiliary_exam": "auxiliary_exam内容",
+   "chief_complaint": "chief_complaint内容",
+   "current_medications": "",
+   "family_history": "family_history内容",
+   "followup_advice": "followup_advice内容",
+   "history_informant": "",
+   "history_present_illness": "history_present_illness内容",
+   "marital_history": "",
+   "menstrual_history": "menstrual_history内容",
+   "observation_notes": "",
+   "onset_time": "3天前",
+   "past_history": "past_history内容",
+   "patient_disposition": "",
+   "personal_history": "personal_history内容",
+   "physical_exam": "physical_exam_text内容",
+   "precautions": "precautions内容",
+   "pulse_condition": "pulse_condition内容",
+   "tcm_auscultation": "tcm_auscultation内容",
+   "tcm_inspection": "tcm_inspection内容",
+   "tongue_coating": "tongue_coating内容",
+   "treatment_method": "treatment_method内容",
+   "treatment_plan": "treatment_plan内容"
+  },
+  "record_no": "1",
+  "record_type": "outpatient",
+  "status": "draft",
+  "visit_id": "std-outpatient-filled",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72",
+   "respiration": "18",
+   "spo2": "98",
+   "temperature": "36.5"
+  }
+ },
+ "outpatient:same": {
+  "diagnoses": [
+   {
+    "category": "tcm_disease",
+    "is_primary": true,
+    "name": "测试内容"
+   },
+   {
+    "category": "tcm_syndrome",
+    "is_primary": false,
+    "name": "测试内容"
+   },
+   {
+    "category": "western",
+    "is_primary": false,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "就诊时间：2026-12-01 09:00　病发时间：3天前\n\n【主诉】\n测试内容\n\n【现病史】\n测试内容\n\n【既往史】\n测试内容\n\n【过敏史】\n测试内容\n\n【个人史】\n测试内容\n\n【月经史】\n测试内容\n\n【家族史】\n测试内容\n\n【体格检查】\nT:[未测] P:72次/分 BP:120/80mmHg\n望诊：测试内容\n闻诊：测试内容\n切诊·舌象：测试内容\n切诊·脉象：测试内容\n其余阳性体征：测试内容\n\n【辨证分析】\n测试内容\n\n【辅助检查】\n测试内容\n\n【诊断】\n中医诊断：测试内容 — 测试内容\n西医诊断：测试内容\n\n【治疗意见及措施】\n治则治法：测试内容\n处理意见：测试内容\n复诊建议：测试内容\n注意事项：测试内容",
+  "is_tcm": true,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "allergy_history": "测试内容",
+   "auxiliary_exam": "测试内容",
+   "chief_complaint": "测试内容",
+   "current_medications": "",
+   "family_history": "测试内容",
+   "followup_advice": "测试内容",
+   "history_informant": "",
+   "history_present_illness": "测试内容",
+   "marital_history": "",
+   "menstrual_history": "测试内容",
+   "observation_notes": "",
+   "onset_time": "3天前",
+   "past_history": "测试内容",
+   "patient_disposition": "",
+   "personal_history": "测试内容",
+   "physical_exam": "测试内容",
+   "precautions": "测试内容",
+   "pulse_condition": "测试内容",
+   "tcm_auscultation": "测试内容",
+   "tcm_inspection": "测试内容",
+   "tongue_coating": "测试内容",
+   "treatment_method": "测试内容",
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "outpatient",
+  "status": "draft",
+  "visit_id": "std-outpatient-same",
+  "vitals": {
+   "bp_diastolic": "80",
+   "bp_systolic": "120",
+   "pulse": "72"
+  }
+ },
+ "post_op_record:empty": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__  术后病程记录（术后第__天）\n查房医师：____（主治/主任医师）\n\n【患者主诉】\n[未填写，需补充]\n\n【查体】\n[未填写，需补充]\n\n【辅助检查结果回报】\n[未填写，需补充]\n\n【病情分析及术后恢复情况评估】\n[未填写，需补充]\n\n【诊疗措施】\n[未填写，需补充]\n\n【注意事项及下一步计划】\n[未填写，需补充]\n\n记录医师：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "",
+   "chief_complaint": "",
+   "physical_exam": "",
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "post_op_record",
+  "status": "draft",
+  "visit_id": "std-post_op_record-empty",
+  "vitals": {}
+ },
+ "post_op_record:filled": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__  术后病程记录（术后第__天）\n查房医师：____（主治/主任医师）\n\n【患者主诉】\npatient_complaint内容\n\n【查体】\nphysical_exam_today内容\n\n【辅助检查结果回报】\nauxiliary_results内容\n\n【病情分析及术后恢复情况评估】\nrecovery_assessment内容\n\n【诊疗措施】\ntreatment_measures内容\n\n【注意事项及下一步计划】\nnext_plan内容\n\n记录医师：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "auxiliary_results内容",
+   "chief_complaint": "patient_complaint内容",
+   "physical_exam": "physical_exam_today内容",
+   "treatment_plan": "treatment_measures内容"
+  },
+  "record_no": "1",
+  "record_type": "post_op_record",
+  "status": "draft",
+  "visit_id": "std-post_op_record-filled",
+  "vitals": {}
+ },
+ "post_op_record:same": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__  术后病程记录（术后第__天）\n查房医师：____（主治/主任医师）\n\n【患者主诉】\n测试内容\n\n【查体】\n测试内容\n\n【辅助检查结果回报】\n测试内容\n\n【病情分析及术后恢复情况评估】\n测试内容\n\n【诊疗措施】\n测试内容\n\n【注意事项及下一步计划】\n测试内容\n\n记录医师：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "auxiliary_exam": "测试内容",
+   "chief_complaint": "测试内容",
+   "physical_exam": "测试内容",
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "post_op_record",
+  "status": "draft",
+  "visit_id": "std-post_op_record-same",
+  "vitals": {}
+ },
+ "pre_op_summary:empty": {
+  "diagnoses": [],
+  "full_text": "术前小结\n\n【病历摘要】\n[未填写，需补充]\n\n【术前诊断】\n[未填写，需补充]\n\n【手术指征】\n[未填写，需补充]\n\n【拟施手术名称及方式】\n[未填写，需补充]\n\n【拟施麻醉方式】\n[未填写，需补充]\n\n【手术组成员】\n[未填写，需补充]\n\n【术前准备情况】\n[未填写，需补充]\n\n【术中术后预计情况及预防处理措施】\n[未填写，需补充]\n\n【上级医师意见】\n[未填写，需补充]\n\n上级医师签字：____\n经治医师签字：____\n记录日期：____年__月__日 __时__分",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "pre_op_summary",
+  "status": "draft",
+  "visit_id": "std-pre_op_summary-empty",
+  "vitals": {}
+ },
+ "pre_op_summary:filled": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "preop_diagnosis内容"
+   }
+  ],
+  "full_text": "术前小结\n\n【病历摘要】\ncase_brief内容\n\n【术前诊断】\npreop_diagnosis内容\n\n【手术指征】\nsurgery_indication内容\n\n【拟施手术名称及方式】\nsurgery_plan内容\n\n【拟施麻醉方式】\nanesthesia_plan内容\n\n【手术组成员】\nsurgery_team内容\n\n【术前准备情况】\npreop_preparation内容\n\n【术中术后预计情况及预防处理措施】\nintraop_postop_risk内容\n\n【上级医师意见】\nsenior_advice内容\n\n上级医师签字：____\n经治医师签字：____\n记录日期：____年__月__日 __时__分",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "pre_op_summary",
+  "status": "draft",
+  "visit_id": "std-pre_op_summary-filled",
+  "vitals": {}
+ },
+ "pre_op_summary:same": {
+  "diagnoses": [
+   {
+    "is_primary": true,
+    "name": "测试内容"
+   }
+  ],
+  "full_text": "术前小结\n\n【病历摘要】\n测试内容\n\n【术前诊断】\n测试内容\n\n【手术指征】\n测试内容\n\n【拟施手术名称及方式】\n测试内容\n\n【拟施麻醉方式】\n测试内容\n\n【手术组成员】\n测试内容\n\n【术前准备情况】\n测试内容\n\n【术中术后预计情况及预防处理措施】\n测试内容\n\n【上级医师意见】\n测试内容\n\n上级医师签字：____\n经治医师签字：____\n记录日期：____年__月__日 __时__分",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {},
+  "record_no": "1",
+  "record_type": "pre_op_summary",
+  "status": "draft",
+  "visit_id": "std-pre_op_summary-same",
+  "vitals": {}
+ },
+ "senior_round:empty": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 上级医师查房记录\n查房医师：____（主治/副主任/主任医师）  职称：____\n\n患者病史补充：\n[未填写，需补充]\n\n病情分析：\n[未填写，需补充]\n\n诊疗意见：\n[未填写，需补充]\n\n查房医师签名：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": ""
+  },
+  "record_no": "1",
+  "record_type": "senior_round",
+  "status": "draft",
+  "visit_id": "std-senior_round-empty",
+  "vitals": {}
+ },
+ "senior_round:filled": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 上级医师查房记录\n查房医师：____（主治/副主任/主任医师）  职称：____\n\n患者病史补充：\nhistory_supplement内容\n\n病情分析：\ncase_analysis内容\n\n诊疗意见：\ntreatment_advice内容\n\n查房医师签名：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": "treatment_advice内容"
+  },
+  "record_no": "1",
+  "record_type": "senior_round",
+  "status": "draft",
+  "visit_id": "std-senior_round-filled",
+  "vitals": {}
+ },
+ "senior_round:same": {
+  "diagnoses": [],
+  "full_text": "____年__月__日 __:__ 上级医师查房记录\n查房医师：____（主治/副主任/主任医师）  职称：____\n\n患者病史补充：\n测试内容\n\n病情分析：\n测试内容\n\n诊疗意见：\n测试内容\n\n查房医师签名：____",
+  "is_tcm": false,
+  "meta": {
+   "app_version": "1.0.0",
+   "doctor_code": "D001",
+   "source": "mediscribe_ai"
+  },
+  "record": {
+   "treatment_plan": "测试内容"
+  },
+  "record_no": "1",
+  "record_type": "senior_round",
+  "status": "draft",
+  "visit_id": "std-senior_round-same",
+  "vitals": {}
+ }
+}

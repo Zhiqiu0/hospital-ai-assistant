@@ -6,6 +6,7 @@ from app.config import settings
 from app.core.authz import assert_can_write_record, assert_encounter_access
 from app.his_adapter._projection_diagnoses import enrich_diagnoses
 from app.his_adapter._projection_parse import ProjectionError
+from app.his_adapter._projection_record import ABSENT_SECTION
 from app.his_adapter.record_projection import (
     add_dictionary_candidates, load_diagnosis_basis, project_record,
 )
@@ -42,8 +43,17 @@ async def preview_record_diagnoses(db, request, user) -> dict:
     try:
         projection = project_record(request.record_type, request.content.replace("\x00", ""))
     except ProjectionError as exc:
+        # 一个规范章节都认不出：整份只回写全文（record_complete=false，无逐项放弃清单）。
         return {"diagnoses": [], "requires_confirmation": False, "projection_error": str(exc),
-                "his_writeback_required": his_required}
+                "his_writeback_required": his_required, "record_complete": False, "omitted": []}
+    # 部分拆分：放弃清单与签发冻结同源（同一 project_record），弹窗据此提示哪些内容只随全文。
+    # 「未出现的章节」只是不下发清空、正文里没有对应内容，不列给医生看，免得误以为写的东西丢了。
+    partial = {"record_complete": projection["complete"],
+               "omitted": [item for item in projection["omitted"] if item["section"] != ABSENT_SECTION]}
+    if "diagnoses" not in projection:
+        # 诊断这一节拆不开：不列诊断、不要求选主诊断，允许签发（诊断只随全文回写）。
+        return {"diagnoses": [], "requires_confirmation": False, "projection_error": None,
+                "his_writeback_required": his_required, **partial}
     candidates = await load_diagnosis_basis(db, encounter.id if encounter else None, previous)
     if previous is None and encounter is not None:
         # 与签发冻结同一条件、同一函数补字典候选，保证医生核对时看到的编码就是签发后回写的编码。
@@ -54,5 +64,5 @@ async def preview_record_diagnoses(db, request, user) -> dict:
                        "is_primary": item.get("is_primary", False), "code": item.get("code"),
                        "code_type": item.get("code_type")} for item in diagnoses],
         "requires_confirmation": bool(diagnoses), "projection_error": None,
-        "his_writeback_required": his_required,
+        "his_writeback_required": his_required, **partial,
     }

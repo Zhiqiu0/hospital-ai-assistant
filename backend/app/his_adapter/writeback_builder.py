@@ -4,6 +4,7 @@
   - Encounter.his_external_ref / visit_no / visit_type → 关联键、病历类型
   - 指定签发版本的 his_projection → record.* / vitals.* / diagnoses[]
   - 最新 RecordVersion.content → full_text（整段签发全文）
+  - 投影的 complete → record_complete（正文各节是否全部拆分成功；有 record 或只发全文时必带）
 
 红线：临床字段来自最终正文的版本投影；空串明确清空，不能回落旧问诊。
 """
@@ -28,6 +29,47 @@ def _parse_record_text(content: Any) -> str:
     if isinstance(content, str):
         return content
     return ""
+
+
+async def _resolve_doctor_code(db: AsyncSession, record_row, his_ref: dict) -> str:
+    """meta.doctor_code：优先带回 HIS 推送的那个工号，但它必须确实属于签发医生本人。
+
+    责任医师取**签发快照**（2026-08-31 审计 M3·中高）：his_external_ref.doctor_code
+    在转科改派时会被就地覆盖，而回写 payload 每次重新组装（对账补投、修订重推都会
+    重来）——8/2 A 医生签发的入院记录若在 8/10 转科后由对账补投，HIS 病案里的责任
+    医师就变成了 B。医院的法定病案是 HIS 那一份，署名必须锁定签发瞬间的那个人；
+    patient_snapshot.doctor_id 是签发时冻结且进签名哈希的，是权威来源。
+
+    一人多工号（2026-12-04 联调）：全院 12 位医生在 HIS 有多个工号（门诊/住院/助理），
+    HIS 推接诊用的是其中某一个；此前回写固定带签发人「最早登记」的那个，可能与推送的
+    不同，HIS 对不上医生。现在：推送工号在 DoctorCode 表里确实登记在签发医生名下
+    （code 相同且 user_id == 签发医生）就原样带回；否则（改派/他人签发/未登记）仍按
+    签发人首个工号 → 账号 employee_no → 推送工号 的原顺序取。
+    """
+    pushed = his_ref.get("doctor_code") or ""
+    snapshot = getattr(record_row, "patient_snapshot", None) if record_row is not None else None
+    signer_id = snapshot.get("doctor_id") if isinstance(snapshot, dict) else None
+    if not signer_id:
+        return pushed
+    from app.models.user import DoctorCode, User
+
+    if pushed:
+        owner = (await db.execute(
+            select(DoctorCode.user_id).where(DoctorCode.code == pushed)
+        )).scalar_one_or_none()
+        if owner == signer_id:
+            return pushed
+    code = (await db.execute(
+        select(DoctorCode.code)
+        .where(DoctorCode.user_id == signer_id)
+        .order_by(DoctorCode.id)
+        .limit(1)
+    )).scalar_one_or_none()
+    if not code:
+        code = (await db.execute(
+            select(User.employee_no).where(User.id == signer_id)
+        )).scalar_one_or_none()
+    return code or pushed
 
 
 async def build_writeback_payload(
@@ -75,29 +117,8 @@ async def build_writeback_payload(
 
     his_ref = encounter.his_external_ref or {}
 
-    # 责任医师工号取**签发快照**（2026-08-31 审计 M3·中高）：
-    # his_external_ref.doctor_code 在转科改派时会被就地覆盖，而回写 payload
-    # 每次重新组装（对账补投、修订重推都会重来）——8/2 A 医生签发的入院记录
-    # 若在 8/10 转科后由对账补投，HIS 病案里的责任医师就变成了 B。
-    # 医院的法定病案是 HIS 那一份，署名必须锁定签发瞬间的那个人。
-    # patient_snapshot.doctor_id 是签发时冻结且进签名哈希的，是权威来源。
-    signer_code = ""
-    _snap = getattr(record_row, "patient_snapshot", None) if record_row is not None else None
-    _signer_id = (_snap or {}).get("doctor_id") if isinstance(_snap, dict) else None
-    if _signer_id:
-        from app.models.user import DoctorCode, User
-
-        _row = (await db.execute(
-            select(DoctorCode.code)
-            .where(DoctorCode.user_id == _signer_id)
-            .order_by(DoctorCode.id)
-            .limit(1)
-        )).scalar_one_or_none()
-        if not _row:
-            _row = (await db.execute(
-                select(User.employee_no).where(User.id == _signer_id)
-            )).scalar_one_or_none()
-        signer_code = _row or ""
+    # 责任医师工号：推送工号属于签发人本人时原样带回，否则取签发人自己的工号（见函数说明）。
+    doctor_code = await _resolve_doctor_code(db, record_row, his_ref)
     visit_id = his_ref.get("his_visit_no") or encounter.visit_no or ""
     # 回写的 record_type 取**病历自己的类型**（2026-08-13 第五轮审计修复）：
     # 原先只按接诊 visit_type 三分，住院会落进 else 被当成 outpatient 推给 HIS——
@@ -131,12 +152,13 @@ async def build_writeback_payload(
     # 无签发文书时不得伪造由旧问诊拼装的回写内容。
     if row is None or record_row.status != "submitted":
         raise ValueError("HIS回写失败：未找到已签发文书")
-    # ── 正文拆不出字段时降级为「只回写全文」（2026-11-27 用户拍板）──────────────
-    # 此前拆分失败直接抛错：前端据此禁止签发，后台则整份回写失败。而拆分器只认
-    # 规范模板，医生手改、质控写入等都可能偏离模板——结果是医生被卡住签不了，
-    # 或病历进不了 HIS 病案。既然约定以 full_text 为正式病历、record.* 为可选，
-    # 拆不出就不发 record / vitals / diagnoses / is_tcm 四项（缺省 = 本次不更新
-    # 这些字段，绝不能发空值去清空 HIS 已有内容），全文照发。
+    # ── 能拆多少发多少（2026-12-04 由 PR#323「拆不出就只发全文」细化为按节放弃）────────
+    # 拆分器只认规范模板，医生手改、质控写入等都可能让某一节偏离模板。约定以 full_text
+    # 为正式病历、record.* 为可选：
+    #   · 某节拆不开 → 投影里该节字段已整个缺省（缺省 = 本次不更新，绝不发空串清空 HIS），
+    #     其余字段照发，record_complete=false；
+    #   · 正文一个规范章节都认不出、或版本冻结的是 error 快照（含改造前的旧失败快照）→
+    #     projection_for_writeback 抛 ProjectionError，只发全文，同样 record_complete=false。
     try:
         projection: Optional[dict] = projection_for_writeback(row.content, record_type)
     except ProjectionError as exc:
@@ -156,20 +178,24 @@ async def build_writeback_payload(
         "meta": {
             "source": "mediscribe_ai",
             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            # 接诊推送落的 doctor_code（2026-08-11 联动后唯一来源；
-            # 旧 embed 会话的 his_doctor_no 兜底已随 embed 下线删除，无存量数据）
-            # 签发医师工号优先（见上方 signer_code 注释），取不到才回落接诊上的值
-            "doctor_code": signer_code or his_ref.get("doctor_code") or "",
+            # 签发医师工号（规则见 _resolve_doctor_code），取不到时为空串、下方整键不发。
+            "doctor_code": doctor_code,
             "app_version": app_version,
         },
     }
     if projection is not None:
-        payload.update({
-            "is_tcm": projection["is_tcm"],
-            "record": projection["record"],
-            "vitals": projection["vitals"],
-            "diagnoses": projection["diagnoses"],
-        })
+        # 被放弃的 vitals / diagnoses / is_tcm 在投影里整个不存在，这里也就不出现在报文里。
+        payload.update({key: projection[key] for key in ("is_tcm", "record", "vitals", "diagnoses")
+                        if key in projection})
+        payload["record_complete"] = projection["complete"]
+        if not projection["complete"]:
+            # 只记放弃的字段名，不记正文内容（日志不放 PHI）。
+            logger.warning("his_writeback.partial: encounter=%s type=%s 放弃字段=%s", encounter_id, record_type,
+                           sorted({f for entry in projection["omitted"] for f in entry["fields"]}))
+    else:
+        # 只发全文的降级报文（走到这里必有全文，否则上方已抛错）同样标明「拆分不完整」，
+        # HIS 侧据此知道 record.* 本次未下发。
+        payload["record_complete"] = False
     # 缺失标识不下发，避免误清医生工号；正文record字段则以空串表达终稿删除。
     # vitals依规范特别条款仅发非空值，未测值不更新HIS已有测量结果。
     if record_no is not None:

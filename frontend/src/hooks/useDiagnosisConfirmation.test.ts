@@ -79,6 +79,34 @@ it.each([true, false])(
     expect(result.current.diagnoses).toBeUndefined()
   }
 )
+it.each([true, false])(
+  '诊断节被放弃（部分拆分）时不列诊断也可提交，医院来源=%s 才给出只随全文回写清单',
+  async his => {
+    const omitted = [{ section: '诊断', fields: ['diagnoses'], reason: '中医诊断合并行格式有歧义' }]
+    vi.mocked(api.post).mockResolvedValue({
+      ...preview,
+      diagnoses: [],
+      requires_confirmation: false,
+      record_complete: false,
+      omitted,
+      his_writeback_required: his,
+    })
+    const { result } = renderHook(() => useDiagnosisConfirmation(input))
+    await load()
+    expect(result.current.diagnosesOmitted).toEqual(omitted[0])
+    expect(result.current.partialOmitted).toEqual(his ? omitted : [])
+    expect(result.current.fullTextOnly).toBe(false)
+    act(() => result.current.setConfirmed(true))
+    expect(result.current.canSubmit).toBe(true)
+    expect(result.current.diagnoses).toBeUndefined()
+  }
+)
+it('完全拆分成功或旧后端未返回放弃清单时没有任何部分拆分提示', async () => {
+  const { result } = renderHook(() => useDiagnosisConfirmation(input))
+  await load()
+  expect(result.current.partialOmitted).toEqual([])
+  expect(result.current.diagnosesOmitted).toBeNull()
+})
 it('预览失败必须重试成功并重新确认', async () => {
   vi.mocked(api.post).mockRejectedValueOnce(new Error('合成断网'))
   const { result } = renderHook(() => useDiagnosisConfirmation(input))

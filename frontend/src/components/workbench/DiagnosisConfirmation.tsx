@@ -2,6 +2,43 @@
 import { Alert, Button, Checkbox, Radio, Space, Typography } from 'antd'
 import type { DiagnosisConfirmationState } from '@/hooks/useDiagnosisConfirmation'
 
+/** 部分拆分提示：医院来源列出只随全文回写的内容；非医院来源只在诊断没识别出时提醒。 */
+function OmissionNotice({ state }: { state: DiagnosisConfirmationState }) {
+  const dropped = state.diagnosesOmitted
+  if (state.partialOmitted.length)
+    return (
+      <Alert
+        style={{ marginTop: 8 }}
+        type="warning"
+        message="以下内容未能可靠拆分，只随病历全文回写："
+        description={
+          <>
+            <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
+              {state.partialOmitted.map((item, index) => (
+                <li key={`${index}:${item.section}`}>
+                  {item.section}（{item.reason}）
+                </li>
+              ))}
+            </ul>
+            {dropped ? '诊断未能可靠拆分，本次不向医院系统回写诊断条目，也无需选择主诊断。' : ''}
+            其余内容照常逐项回写，可以直接签发；如需一并逐项回写，请按上述原因修改正文后重新核对。
+          </>
+        }
+      />
+    )
+  // 非医院来源接诊不回写 HIS，只提醒诊断列表没识别出来，本地照常签发。
+  if (dropped)
+    return (
+      <Alert
+        style={{ marginTop: 8 }}
+        type="warning"
+        message="未能识别诊断列表，请人工核查正文"
+        description={`${dropped.reason}。本地病历仍可确认提交。`}
+      />
+    )
+  return null
+}
+
 export default function DiagnosisConfirmation({
   state,
   disabled = false,
@@ -44,7 +81,11 @@ export default function DiagnosisConfirmation({
               : `${error}。本地病历仍可确认提交。`
           }
         />
-      ) : diagnoses.length ? (
+      ) : (
+        <OmissionNotice state={state} />
+      )}
+      {/* 整份认不出或诊断节被放弃时不列诊断，提示已在上方给出。 */}
+      {error || state.diagnosesOmitted ? null : diagnoses.length ? (
         <>
           <div style={{ margin: '8px 0' }}>以下诊断来自最终正文，请选择一项主诊断：</div>
           <Radio.Group

@@ -40,7 +40,10 @@ def assert_signed_confirmation_matches(content: dict, confirmation: list) -> Non
         parsed = project_record(projection.get("record_type", "outpatient"), content.get("text", ""))
     except ProjectionError as exc:
         raise HTTPException(status_code=422, detail="正文格式无法识别，不能确认诊断") from exc
-    confirmed = confirm_diagnoses(parsed["diagnoses"], projection.get("diagnosis_basis", projection.get("diagnoses", [])), confirmation)
+    if "diagnoses" not in parsed and confirmation:
+        # 诊断这一节拆不开（部分拆分时被放弃），没有可确认的诊断对象，不能凭空确认。
+        raise HTTPException(status_code=422, detail="正文诊断无法可靠识别，不能确认诊断")
+    confirmed = confirm_diagnoses(parsed.get("diagnoses", []),projection.get("diagnosis_basis", projection.get("diagnoses", [])), confirmation)
     def choices(items):
         """忽略展示顺序，但完整比较诊断身份及主诊断选择。"""
         return {(item["name"], item.get("category"), item.get("is_primary", False)) for item in items}
