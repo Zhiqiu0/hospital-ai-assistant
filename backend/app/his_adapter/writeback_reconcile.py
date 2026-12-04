@@ -33,28 +33,30 @@ logger = logging.getLogger(__name__)
 
 RECONCILE_INTERVAL_SECONDS = 300   # 对账周期：全局（跨 worker）每 5 分钟最多一轮
 MAX_RECONCILE_ATTEMPTS = 5         # 自动重投上限，超过报警并停手
+# 「频率闸门」与「互斥锁」拆成两个 Redis 键（2026-12-04 二次修订）：
+# 此前一把锁兼做两件事（TTL=周期 300s、跑完不释放），但单条回写最坏可超 120s
+# （WS 有多条半死连接时逐条换线、每条消息 40s；HTTP 写入+刷新约 186s），
+# 300s 的锁会在处理途中过期，另一 worker 可能并发重投同一条，HIS 收到双份病历。
+#   闸门键：SET NX EX=周期，**不释放**——抢到才跑本周期，本周期内不会再跑第二轮；
+#   互斥锁：TTL 远大于单轮最坏耗时，本轮结束（含异常）**释放**；持锁 worker 崩溃时
+#           锁到期自愈。沿用旧键名：滚动发版新旧代码共存时，老代码抢的也是这个键，
+#           两边天然互斥，不会双跑。
+RECONCILE_GATE_KEY = "his:wb:reconcile:gate"
+GATE_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS
 RECONCILE_LOCK_KEY = "his:wb:reconcile:lock"
-# 锁 TTL = 对账周期，且每轮结束**不释放**（2026-12-04 修「对账频率翻倍」）：
-# 这把锁同时是「本周期已有人跑过」的节流闸。旧值 270s 且每轮结束即 release，
-# 两个 worker 各自 sleep(300) 相位错开时，一个周期内会各跑一轮（详见 reconcile_loop）。
-LOCK_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS
-# 单轮处理截止余量（2026-08-13 第二轮审计修复）：单条回写最坏可达 180s
-# （HTTP 写入/刷新各 3 次 × 30s 超时），只要 2 条走满超时就会超过锁 TTL——
-# 锁中途过期后另一 worker 会对同一批候选并发重投，HIS 收到双份病历。
-# 现在给每轮设截止时间：剩余时间不足一条最坏耗时就收工，剩下的下轮再做，
-# 保证锁绝不会在处理途中过期。
-# 2026-12-04 合并时放宽到 120s：WS 单条最坏约 80s（写入+刷新各 4 次×10s），
-# 来源连接失效还会换线再来一轮；60s 余量不足以保证锁不在处理途中过期。
-ROUND_DEADLINE_MARGIN_SECONDS = 120
+LOCK_TTL_SECONDS = 1800
+# 单轮预算：抢到后 240s 起不再开始新条目，剩余留待下轮。240s + 单条最坏耗时
+# 远小于互斥锁 TTL 1800s，锁不会在处理途中过期。
+ROUND_BUDGET_SECONDS = 240
 
 
 async def reconcile_once(deadline: float | None = None) -> int:
     """跑一轮对账：重投未成功的回写，返回本轮处理的条数。
 
     Args:
-        deadline: asyncio 事件循环时刻（loop.time() 口径）。到点即收工，
-            剩余候选留给下一轮——用于保证持锁时长不超过锁 TTL（见
-            ROUND_DEADLINE_MARGIN_SECONDS 说明）。None=不限（单测用）。
+        deadline: asyncio 事件循环时刻（loop.time() 口径）。到点即不再开始新条目，
+            剩余候选留给下一轮——用于保证持锁时长远小于互斥锁 TTL（见
+            ROUND_BUDGET_SECONDS 说明）。None=不限（单测用）。
     """
     from app.database import AsyncSessionLocal
     from app.his_adapter.writeback_sender import send_refresh_only, send_writeback
@@ -154,14 +156,15 @@ async def reconcile_once(deadline: float | None = None) -> int:
 
 
 async def _run_round_if_due() -> bool:
-    """抢本周期的对账闸，抢到就跑一轮；返回是否真的跑了（单测直接驱动它）。
+    """抢互斥锁 + 本周期闸门，都抢到才跑一轮；返回是否真的跑了（单测直接驱动它）。
 
-    闸 = Redis 键 RECONCILE_LOCK_KEY，SET NX EX=对账周期，**跑完不释放**：
-      - 节流：键在，说明本周期（300s 内）已有 worker 开跑过，其他 worker 一律跳过，
-        于是全局每 5 分钟最多一轮，与各 worker 的 sleep 相位无关；
-      - 互斥：单轮截止时间 = 抢到时刻 + TTL − ROUND_DEADLINE_MARGIN_SECONDS，
-        到点收工，键不会在处理途中过期，另一 worker 不可能并发重投同一批；
-      - 自愈：持闸 worker 崩溃，键到期自动消失，下个周期别的 worker 接手。
+      - 互斥：先抢互斥锁 RECONCILE_LOCK_KEY（TTL 1800s），抢不到说明有 worker 正在跑
+        （或滚动发版时老代码持着旧锁），直接跳过；本轮结束无论成败都释放；
+      - 节流：再抢闸门 RECONCILE_GATE_KEY（EX=周期，不释放），抢不到说明本周期已跑过，
+        释放互斥锁后跳过——于是全局每 5 分钟最多一轮，与各 worker 的 sleep 相位无关；
+        先锁后闸：没抢到锁时不消耗闸门，老锁到期后不用再空等一个周期；
+      - 预算：抢到后 ROUND_BUDGET_SECONDS 起不再开始新条目；
+      - 自愈：持锁 worker 崩溃，互斥锁到期自动消失，闸门下周期自然放行。
     fail_open=False 保持不变：Redis 不可用时这轮不做，宁缺勿双写。
     """
     from app.services.redis_cache import redis_cache
@@ -170,19 +173,27 @@ async def _run_round_if_due() -> bool:
         RECONCILE_LOCK_KEY, ttl=LOCK_TTL_SECONDS, fail_open=False
     )
     if token is None:
-        return False  # 本周期已有 worker 跑过 / 正在跑 / Redis 不可用 → 跳过
-    deadline = (asyncio.get_running_loop().time()
-                + LOCK_TTL_SECONDS - ROUND_DEADLINE_MARGIN_SECONDS)
-    n = await reconcile_once(deadline=deadline)
-    if n:
-        logger.info("his_wb.reconcile: 本轮重投 %d 条", n)
-    return True
+        return False  # 正在有 worker 跑 / Redis 不可用 → 跳过
+    try:
+        gate = await redis_cache.acquire_lock(
+            RECONCILE_GATE_KEY, ttl=GATE_TTL_SECONDS, fail_open=False
+        )
+        if gate is None:
+            return False  # 本周期已有 worker 跑过 / Redis 不可用 → 跳过
+        deadline = asyncio.get_running_loop().time() + ROUND_BUDGET_SECONDS
+        n = await reconcile_once(deadline=deadline)
+        if n:
+            logger.info("his_wb.reconcile: 本轮重投 %d 条", n)
+        return True
+    finally:
+        # 互斥锁只管「正在跑」：本轮结束（含异常、含没抢到闸门）立即释放
+        await redis_cache.release_lock(RECONCILE_LOCK_KEY, token)
 
 
 async def reconcile_loop() -> None:
     """回写对账常驻任务（main.py lifespan 启动，受 HIS 保险丝保护）。
 
-    多 worker 防重：每轮先抢 Redis 闸，只让一个 worker 真正对账，避免两 worker
+    多 worker 防重：每轮先抢 Redis 互斥锁与闸门，只让一个 worker 真正对账，避免两 worker
     同时重投同一接诊造成 HIS 双写。
 
     2026-08-13 第二轮审计修复两处（本次改动保留）：
@@ -190,7 +201,7 @@ async def reconcile_loop() -> None:
          Redis 挂时若 fail-open 两个 worker 会同时对账，双写进 HIS 病案。
          重复回写有对外副作用，宁可这轮不做。
       2. 单轮设截止时间——单条回写可能很慢，跑满会让锁中途过期、另一 worker
-         并发重投同一批。现在到点收工，锁绝不中途失效。
+         并发重投同一批。现在到点不再开新条目，且互斥锁 TTL 远大于单轮最坏耗时。
 
     2026-12-04 修「对账频率是设计值两倍」（生产日志：同一份失败病历 2.5~4 分钟
     就重投一次，5 次上限约 15 分钟耗尽，设计意图约 25 分钟）：
@@ -198,7 +209,8 @@ async def reconcile_loop() -> None:
       期间互斥，不管「这个周期跑没跑过」。两个 worker 各自 sleep(300)、相位错开
       （如 A 在 0/300/600s、B 在 150/450/750s 醒来）时，A 跑完释放，B 醒来照样
       抢到——每 300s 实际跑两轮，间隔约 150s。
-      修法：锁 TTL 改为整个周期且不释放，锁从「互斥锁」变成「周期闸」，
+      修法：锁 TTL 改为整个周期且不释放，锁从「互斥锁」变成「周期闸」。
+      二次修订（同日）：周期闸兼做互斥锁余量不足，拆成闸门键 + 互斥锁两个键，
       见 _run_round_if_due。
     """
     while True:
