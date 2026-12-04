@@ -3,6 +3,8 @@
 2026-12-04 从 writeback_sender.py（448 行超标）拆出，落库逻辑不变，新增两点：
   - extra：把本次报文的 visit_id / record_type 一并记进文书条目，供 refresh_failed
     只补刷新时取「同原报文」的 visit_id（见 writeback_refresh_only.py）；
+  - version_no：本次结果对应的文书版本记进条目；旧版本的结果不覆盖新版本的状态
+    （条目里已有更大的 version_no 时整次跳过，只记日志）。
 """
 import logging
 from datetime import datetime
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 async def _persist_writeback_status(
     db: AsyncSession, encounter_id: str, result: WritebackResult,
     record_key: Optional[str] = None, extra: Optional[dict] = None,
+    version_no: Optional[int] = None,
 ) -> None:
     """把回写结果写进 encounter.his_external_ref（失败只记日志不影响返回）。
 
@@ -29,6 +32,8 @@ async def _persist_writeback_status(
     Args:
         extra: 额外写进文书条目的字段（如 visit_id / record_type），None 不写；
                本次没给的旧字段会从上一版条目保留下来。
+        version_no: 本次结果对应的 RecordVersion.version_no；None=未知（不写进条目，
+               只补刷新会因此退回整份回写，属安全侧）。
     """
     from app.models.encounter import Encounter
 
@@ -61,7 +66,19 @@ async def _persist_writeback_status(
         wbr = dict(encounter.his_external_ref.get("writeback_records") or {})
         if record_key:
             prev_entry = dict(wbr.get(record_key) or {})
+            prev_ver = prev_entry.get("version_no")
+            if version_no is not None and prev_ver is not None and version_no < prev_ver:
+                # 旧版本的结果慢返回（如修订前那次的补刷新/对账重投）：条目已记着更新
+                # 版本的状态，覆盖会把新版本的失败抹成 success、或把成功改回失败。
+                # 接诊级摘要同样不动——本次结果已不代表这份文书的现状。
+                logger.warning("his_wb.persist: 旧版本结果不覆盖新版本状态 encounter=%s "
+                               "record=%s 本次版本=%s 条目版本=%s 本次状态=%s",
+                               encounter_id, record_key, version_no, prev_ver, result.status)
+                await db.rollback()  # 释放 for update 行锁
+                return
             new_entry = dict(entry)
+            if version_no is not None:
+                new_entry["version_no"] = version_no
             # 报文标识：本次没给（如正文投影失败）就沿用上一版
             for keep in ("visit_id", "record_type"):
                 if new_entry.get(keep) is None and prev_entry.get(keep) is not None:

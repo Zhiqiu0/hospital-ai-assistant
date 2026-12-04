@@ -22,6 +22,18 @@ from app.models.medical_record import MedicalRecord, RecordVersion
 
 logger = logging.getLogger(__name__)
 
+class WritebackPayload(dict):
+    """回写报文：本身就是发给 HIS 的 dict，另带一个**不进报文**的 version_no 属性。
+
+    version_no = builder 选中的 RecordVersion.version_no（2026-12-04）。sender 把它记进
+    文书状态条目，供「只补刷新」核对 HIS 收到的是不是当前版本、以及落库时防止旧版本
+    结果覆盖新版本状态。用属性而非字典键：json 序列化 / dict(payload) 都只看键，
+    内部版本号不会随报文发给 HIS。
+    """
+
+    version_no: Optional[int] = None
+
+
 def _parse_record_text(content: Any) -> str:
     """RecordVersion.content → 全文（{"text":...} 取 text，纯字符串原样，其它空串）。"""
     if isinstance(content, dict):
@@ -165,14 +177,16 @@ async def build_writeback_payload(
         projection: Optional[dict] = projection_for_writeback(row.content, record_type)
     except ProjectionError as exc:
         if not full_text:
-            # 连全文都没有就无可回写；仅在已精确找到文书后附状态键。
+            # 连全文都没有就无可回写；仅在已精确找到文书后附状态键与本次版本号
+            # （失败状态同样要带版本，旧版本的失败才不会覆盖新版本的状态）。
             exc.record_key = f"{record_type}:{record_no}" if record_no is not None else None
+            exc.version_no = row.version_no
             raise
         logger.warning("his_writeback.full_text_only: encounter=%s type=%s 原因=%s",
                        encounter_id, record_type, exc)
         projection = None
 
-    payload: dict = {
+    payload = WritebackPayload({
         "visit_id": visit_id,
         "record_type": record_type,
         # 幂等键第三段（见上方 record_no 说明）。
@@ -184,7 +198,9 @@ async def build_writeback_payload(
             "doctor_code": doctor_code,
             "app_version": app_version,
         },
-    }
+    })
+    # 本次所用版本号：只挂在属性上，不进报文（见 WritebackPayload）
+    payload.version_no = row.version_no
     if projection is not None:
         # 被放弃的 vitals / diagnoses / is_tcm 在投影里整个不存在，这里也就不出现在报文里。
         payload.update({key: projection[key] for key in ("is_tcm", "record", "vitals", "diagnoses")

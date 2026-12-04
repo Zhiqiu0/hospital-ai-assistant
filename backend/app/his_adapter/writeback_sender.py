@@ -95,7 +95,8 @@ async def send_writeback(
         logger.error("his_writeback.projection: encounter=%s error=%s", encounter_id, exc)
         key = getattr(exc, "record_key", None)
         if key:
-            await _persist_writeback_status(db, encounter_id, result, key)
+            await _persist_writeback_status(db, encounter_id, result, key,
+                                            version_no=getattr(exc, "version_no", None))
         return result
     # 连接池护栏（2026-08-11 审计修复）：payload 已读完，后面等 WS ack 最长可达
     # ~80s（10s×3 重发 ×2 条消息），这期间不该占着 asyncpg 连接。提交只读事务
@@ -110,10 +111,13 @@ async def send_writeback(
     # 清不掉它，队列红标被永久钉死。无文书标识时只落接诊级摘要。
     key = _record_key(payload) if payload.get("record_no") is not None else None
     # 把本次报文的 visit_id / record_type 记进文书条目：refresh_failed 只补刷新时
-    # 要用「同原报文」的 visit_id（见 writeback_refresh_only.py）
+    # 要用「同原报文」的 visit_id（见 writeback_refresh_only.py）。
+    # version_no：本次发出的是哪个版本（builder 挂在报文属性上，不进报文；打桩的
+    # 普通 dict 没有该属性 → None，按「版本未知」处理）。
     await _persist_writeback_status(
         db, encounter_id, result, key,
         extra={"visit_id": payload.get("visit_id"), "record_type": payload.get("record_type")},
+        version_no=getattr(payload, "version_no", None),
     )
     return result
 

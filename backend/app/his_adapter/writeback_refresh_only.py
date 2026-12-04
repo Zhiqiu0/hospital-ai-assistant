@@ -8,6 +8,12 @@ success 并保留原 his_doc_id。
 
 拿不到补刷新所需信息（文书/接诊不存在、visit_id 为空）或文书状态已不是
 refresh_failed（期间又有整份回写改了状态）时，退回整份回写并记日志说明。
+
+版本核对（2026-12-04）：条目里记着上次写进 HIS 的版本号（version_no）。文书处于
+refresh_failed 时若被管理员修订（新版本入库）而修订重推没落下状态，只补刷新会把
+状态改成 success、HIS 里却留着旧版本。所以只补刷新前必须确认 条目版本 == 文书
+current_version；不等、或是本功能上线前的旧条目（没有 version_no，视为未知），
+一律退回整份回写（安全侧）。
 """
 import logging
 from typing import Optional
@@ -102,12 +108,22 @@ async def send_refresh_only(
         return await writeback_sender.send_writeback(
             db, encounter_id, record_id=record_id, client=client)
 
+    entry_ver = entry.get("version_no")
+    if entry_ver is None or entry_ver != rec.current_version:
+        # HIS 收到的不是（或无法确认是）当前版本：只刷新会让旧版本冒充成功
+        logger.info("his_writeback.refresh_only: 条目版本 %s ≠ 文书当前版本 %s，改走整份回写 "
+                    "encounter=%s record=%s", entry_ver, rec.current_version, encounter_id, key)
+        return await writeback_sender.send_writeback(
+            db, encounter_id, record_id=record_id, client=client)
+
     his_doc_id = entry.get("his_doc_id")
     # 连接池护栏（同 send_writeback）：等 ack 最长数十秒，期间不占 asyncpg 连接
     await db.commit()
     logger.info("his_writeback.refresh_only: 只补发刷新 encounter=%s record=%s visit_id=%s",
                 encounter_id, key, visit_id)
     result = await _send_refresh(visit_id, target, rec.record_no, his_doc_id, client)
+    # 本次刷新针对的仍是条目里那个版本：带上它，期间若有新版本状态落库则不被覆盖
     await _persist_writeback_status(db, encounter_id, result, key,
-                                    extra={"visit_id": visit_id, "record_type": target})
+                                    extra={"visit_id": visit_id, "record_type": target},
+                                    version_no=entry_ver)
     return result

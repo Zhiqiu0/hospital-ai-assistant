@@ -18,7 +18,10 @@ from app.his_adapter.ws_manager import his_ws_manager
 from wb_reconcile_support import AckRecorder, SameSession, mk_candidate, read_entry
 
 OK_ACK = {"code": 0, "message": "ok", "data": {}}
-STORED = {"visit_id": "V-ORIG", "record_type": "outpatient", "his_doc_id": "DOC-OLD"}
+# version_no=1：与 mk_candidate 造的文书 current_version 一致（版本核对通过才只补刷新，
+# 见 test_writeback_version_gate.py）
+STORED = {"visit_id": "V-ORIG", "record_type": "outpatient", "his_doc_id": "DOC-OLD",
+          "version_no": 1}
 
 
 def _no_full_send(*a, **k):
@@ -54,7 +57,8 @@ async def test_ws只补发刷新_成功后success且保留his_doc_id(async_db, w
 @pytest.mark.asyncio
 async def test_存量条目无visit_id_按接诊推导(async_db, ws_online):
     """本功能上线前写入的条目没有 visit_id：按 builder 同规则取 his_visit_no。"""
-    enc_id, rec_id = await mk_candidate(async_db, status="refresh_failed")
+    enc_id, rec_id = await mk_candidate(async_db, status="refresh_failed",
+                                        entry_extra={"version_no": 1})
     await send_refresh_only(async_db, enc_id, rec_id)
     assert ws_online.sent == [(wp.MSG_REFRESH, {"visit_id": "HV-001", "target": "outpatient"})]
 
