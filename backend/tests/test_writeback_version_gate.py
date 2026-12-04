@@ -108,3 +108,15 @@ async def test_旧版本结果不覆盖新版本状态(async_db):
     await _persist_writeback_status(async_db, enc_id, WritebackResult(ok=True, status="success"),
                                     KEY, version_no=2)
     assert (await read_entry(async_db, enc_id))["status"] == "success"
+
+
+def test_reconcile_picks_success_entry_with_stale_version():
+    """对账兜底：条目 success 但版本号落后于文书当前版本 → 列为候选；旧条目无版本号不列（2026-12-04）。"""
+    from types import SimpleNamespace
+    from app.his_adapter.writeback_reconcile_store import _stale_success
+
+    rec = SimpleNamespace(current_version=3)
+    assert _stale_success({"status": "success", "version_no": 2}, rec) is True
+    assert _stale_success({"status": "success", "version_no": 3}, rec) is False
+    assert _stale_success({"status": "success"}, rec) is False            # 上线前旧条目
+    assert _stale_success({"status": "his_finalized", "version_no": 1}, rec) is False

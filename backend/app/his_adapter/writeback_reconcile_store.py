@@ -97,9 +97,27 @@ async def _find_candidates(db: AsyncSession) -> list[tuple[Encounter, MedicalRec
         status = entry.get("status")
         if status is None or status in _RETRYABLE_STATUSES:
             candidates.append((enc, rec))
+        elif _stale_success(entry, rec):
+            # 兜底（2026-12-04 合并审查）：管理员修订后若重推一条状态都没落下（进程被杀、
+            # 未捕获异常等），条目会停在「旧版本 + success」，HIS 里留着修订前的病历且永远
+            # 没人补。条目记着回写时的版本号，落后于文书当前版本就整份重投。
+            candidates.append((enc, rec))
         if len(candidates) >= SCAN_LIMIT:
             break   # 精筛后才截断，保证拿到的都是真正需要重投的
     return candidates
+
+
+def _stale_success(entry: dict, rec: MedicalRecord) -> bool:
+    """条目是 success 但记录的版本号落后于文书当前版本 → 需整份重投。
+
+    只认明确记了 version_no 的条目：上线前的旧条目没有版本号，无从比较，
+    不能据此把历史成功病历全部重推一遍。his_finalized 不在此列——HIS 已定稿就不覆盖。
+    """
+    if entry.get("status") != "success":
+        return False
+    sent = entry.get("version_no")
+    current = getattr(rec, "current_version", None)
+    return isinstance(sent, int) and isinstance(current, int) and sent < current
 
 
 async def _reset_reconcile_attempts(

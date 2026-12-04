@@ -44,9 +44,11 @@ MAX_RECONCILE_ATTEMPTS = 5         # 自动重投上限，超过报警并停手
 RECONCILE_GATE_KEY = "his:wb:reconcile:gate"
 GATE_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS
 RECONCILE_LOCK_KEY = "his:wb:reconcile:lock"
-LOCK_TTL_SECONDS = 1800
+# 900s（2026-12-04）：发版时进程被杀来不及释放锁，对账最多停 15 分钟而非 30 分钟；
+# 仍远大于单轮预算 240s + 单条最坏约 365s。
+LOCK_TTL_SECONDS = 900
 # 单轮预算：抢到后 240s 起不再开始新条目，剩余留待下轮。240s + 单条最坏耗时
-# 远小于互斥锁 TTL 1800s，锁不会在处理途中过期。
+# 小于互斥锁 TTL 900s，锁不会在处理途中过期。
 ROUND_BUDGET_SECONDS = 240
 
 
@@ -158,7 +160,7 @@ async def reconcile_once(deadline: float | None = None) -> int:
 async def _run_round_if_due() -> bool:
     """抢互斥锁 + 本周期闸门，都抢到才跑一轮；返回是否真的跑了（单测直接驱动它）。
 
-      - 互斥：先抢互斥锁 RECONCILE_LOCK_KEY（TTL 1800s），抢不到说明有 worker 正在跑
+      - 互斥：先抢互斥锁 RECONCILE_LOCK_KEY（TTL 900s），抢不到说明有 worker 正在跑
         （或滚动发版时老代码持着旧锁），直接跳过；本轮结束无论成败都释放；
       - 节流：再抢闸门 RECONCILE_GATE_KEY（EX=周期，不释放），抢不到说明本周期已跑过，
         释放互斥锁后跳过——于是全局每 5 分钟最多一轮，与各 worker 的 sleep 相位无关；
