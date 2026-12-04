@@ -126,6 +126,8 @@ async def trigger_writeback(
     # 逐文书补推（2026-08-29 粒度下沉）：住院一次接诊多份文书各有回写状态，
     # 手动重试应把「未成功的那些」都补上，而不是只推 builder 挑的最新一份。
     # 全部成功时重推最新一份（医生手动点=明确要重推，幂等覆盖无害）。
+    # 已定稿文书一律不重推（2026-12-04 前后端口径统一）：HIS 回过 40901 说明医生
+    # 已在 HIS 签名定稿，前端对它不显示重试按钮，后端也不得借手动重试再推一遍。
     from sqlalchemy import select as sa_select
     from app.models.medical_record import MedicalRecord
     recs = (await db.execute(
@@ -141,13 +143,18 @@ async def trigger_writeback(
         key = f"{r.record_type}:{r.record_no if r.record_no is not None else '0'}"
         return (wbr.get(key) or {}).get("status")
 
-    pending = [r for r in recs if _status(r) != "success"]
-    targets = pending or recs[:1]
+    # 可重推的文书：排除 HIS 已定稿的（recs 已按签发时间倒序，[:1] 即最新一份）
+    pushable = [r for r in recs if _status(r) != "his_finalized"]
+    if recs and not pushable:
+        # 全部已定稿：不派发，明确告知（前端按 his_finalized 走黄色提示）
+        return ok({"status": "his_finalized", "count": 0,
+                   "message": "HIS 已定稿，无需重推"})
+    pending = [r for r in pushable if _status(r) != "success"]
+    targets = pending or pushable[:1]
     if targets:
         for r in targets:
             # refresh_failed 只补发刷新（2026-12-04）：写入已成功，重发整份病历既无意义
-            # 又可能覆盖医生已在 HIS 定稿的病历。his_finalized 仍按整份重推——医生手动
-            # 点重试多半是已在 HIS 撤销定稿；没撤销的话 HIS 会再回 40901，不会覆盖。
+            # 又可能覆盖医生已在 HIS 定稿的病历。
             spawn(dispatch_writeback(encounter_id, current_user.id,
                                      enc.visit_no or "", record_id=r.id,
                                      refresh_only=_status(r) == "refresh_failed"),
