@@ -6,6 +6,7 @@
  *   - 新患者推送到达：提示音 + 右上角横幅通知（带"开始接诊"按钮）
  *   - 空闲（工作台无进行中接诊）→ 自动打开新患者；忙时只提醒不抢屏
  *   - 病历回写结果：成功绿 toast / 未回写黄条 / 失败红色通知（医生需手工兜底）
+ *     / HIS 已定稿黄色通知；均带患者姓名、同一份文书只留一条（规则见 hisWritebackNotice）
  *
  * 保险丝关闭（后端 503）时整个组件不渲染，纯 SaaS 部署零感知。
  */
@@ -16,6 +17,7 @@ import { message } from '@/services/messageBridge'
 import api from '@/services/api'
 import { useActiveEncounterStore } from '@/store/activeEncounterStore'
 import { useHisQueue, type HisQueueEvent, type HisQueueItem } from '@/hooks/useHisQueue'
+import { HIS_FINALIZED, canRetryWriteback, showWritebackResult } from './hisWritebackNotice'
 
 interface HisQueueDockProps {
   /** 打开某条接诊（接 useWorkbenchBase.handleResume） */
@@ -97,24 +99,9 @@ export default function HisQueueDock({ onOpen }: HisQueueDockProps) {
     [notification, onOpen]
   )
 
-  /** 回写结果：成功轻提示，失败重提示（医生需在 HIS 里人工兜底） */
+  /** 回写结果：带患者姓名、同一接诊按 key 替换（成功轻提示 / 失败红框常驻 / 定稿黄框） */
   const handleWritebackResult = useCallback(
-    (ev: HisQueueEvent) => {
-      if (ev.ok) {
-        message.success('病历已自动回写 HIS')
-        return
-      }
-      if (ev.status === 'skipped') {
-        message.warning('病历已签发，但 HIS 连接不在线，未能回写')
-        return
-      }
-      notification.error({
-        message: '病历回写 HIS 失败',
-        description: `${ev.message || ev.status}。请在 HIS 中人工核对/补录本次病历。`,
-        duration: 0, // 不自动消失，医生必须看到
-        placement: 'topRight',
-      })
-    },
+    (ev: HisQueueEvent) => showWritebackResult(ev, notification),
     [notification]
   )
 
@@ -136,8 +123,19 @@ export default function HisQueueDock({ onOpen }: HisQueueDockProps) {
         // 2026-08-13：手动回写改走派发链路（多 worker 下由持有 WS 连接的进程
         // 执行），真实结果经 SSE writeback_result 推回，这里只确认已发起
         message.info(`已发起「${item.patient_name}」回写，结果稍后自动更新`)
-      } else if (res.code === 0 && st === 'success') {
-        message.success(`「${item.patient_name}」病历已回写 HIS`)
+      } else if (res.code === 0 && (st === 'success' || st === HIS_FINALIZED)) {
+        // 同步拿到终态：走与 SSE 推送同一套提示（同 key 替换掉旧的失败红框）
+        showWritebackResult(
+          {
+            type: 'writeback_result',
+            encounter_id: item.encounter_id,
+            ok: st === 'success',
+            status: st,
+            patient_name: item.patient_name,
+            visit_no: item.visit_no,
+          },
+          notification
+        )
       } else if (res.code === 0 && st === 'skipped') {
         // skipped：HIS 连接不在线，属"未回写"而非"失败"——信封 message 恒为
         // "success"，不能拿它当失败原因展示（2026-08-11 审计修复）
@@ -233,7 +231,13 @@ export default function HisQueueDock({ onOpen }: HisQueueDockProps) {
                         已回写HIS
                       </Tag>
                     )}
-                    {item.writeback_status && item.writeback_status !== 'success' && (
+                    {item.writeback_status === HIS_FINALIZED && (
+                      // HIS 已签名定稿、拒绝覆盖：非故障，橙色标签且不给重试（重试也会被拒）
+                      <Tag color="orange" style={{ marginLeft: 6 }}>
+                        HIS已定稿
+                      </Tag>
+                    )}
+                    {canRetryWriteback(item) && (
                       <>
                         <Tag color="red" style={{ marginLeft: 6 }}>
                           {item.writeback_status === 'skipped' ? '未回写' : '回写失败'}

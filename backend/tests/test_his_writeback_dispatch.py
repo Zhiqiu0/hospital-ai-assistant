@@ -3,7 +3,6 @@
 跨 worker 抢占逻辑：本地有 WS 连接直接执行；无连接广播指令，
 超时无人抢占本地兜底；消费方仅在持有连接时抢占执行。
 """
-import asyncio
 
 import pytest
 
@@ -26,8 +25,9 @@ def executed(monkeypatch):
     """打桩 _execute_and_report，记录调用参数。"""
     calls: list = []
 
-    async def fake_execute(encounter_id, doctor_id, record_id=None):
-        # record_id 是 2026-08-29 粒度下沉新增的第三参，这里不参与断言
+    async def fake_execute(encounter_id, doctor_id, record_id=None, refresh_only=False):
+        # record_id 是 2026-08-29 粒度下沉新增的第三参、refresh_only 是 2026-12-04
+        # 「只补刷新」标记，这里都不参与断言
         calls.append((encounter_id, doctor_id))
 
     monkeypatch.setattr(wd, "_execute_and_report", fake_execute)

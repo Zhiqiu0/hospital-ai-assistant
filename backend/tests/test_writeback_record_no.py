@@ -110,7 +110,8 @@ def test_http重试链路共用同一个幂等键():
     import asyncio
     import httpx
 
-    from app.his_adapter import writeback_sender as ws
+    # 2026-12-04 拆分后 _post_with_retry 及其退避基数住在传输层模块
+    from app.his_adapter import writeback_http_transport as ws
 
     seen_ids: list[str] = []
     seen_nonces: list[str] = []

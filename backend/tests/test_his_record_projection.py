@@ -41,18 +41,29 @@ async def test_writeback_uses_final_text_and_clears_removed_fields(async_db):
 
 
 def _assert_full_text_only(payload, text):
-    """降级报文：全文照发，四项拆分内容整体缺省（缺省=不更新，绝不能发空值清空 HIS）。"""
+    """降级报文：全文照发，四项拆分内容整体缺省（缺省=不更新，绝不能发空值清空 HIS），并标明不完整。"""
     assert payload["full_text"] == text
     assert not {"record", "vitals", "diagnoses", "is_tcm"} & set(payload)
+    assert payload["record_complete"] is False
     assert payload["visit_id"] and payload["record_type"] and payload["status"] == "draft"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("text", ["任意自定义正文", "【主诉】\n头痛\n【主诉】\n胸痛", "【自定义栏目】\n正文"])
-async def test_unknown_or_ambiguous_format_degrades_to_full_text_only(async_db, text):
-    """未知和重复结构不能假装完成逐字段回填，更不能偷偷用旧问诊——降级为只回写全文。"""
+@pytest.mark.parametrize("text", ["任意自定义正文", "【自定义栏目】\n正文"])
+async def test_unrecognizable_format_degrades_to_full_text_only(async_db, text):
+    """一个规范章节都认不出时不能假装完成逐字段回填，更不能偷偷用旧问诊——降级为只回写全文。"""
     await _signed(async_db, text)
     _assert_full_text_only(await build_writeback_payload(async_db, "projection-e"), text)
+
+
+@pytest.mark.asyncio
+async def test_duplicate_section_omits_only_that_field(async_db):
+    """重复章节不猜用哪一节：该字段整个缺省，其余（正文未出现的）字段仍按删除下发空串。"""
+    text = "【主诉】\n头痛\n【主诉】\n胸痛"
+    await _signed(async_db, text)
+    payload = await build_writeback_payload(async_db, "projection-e")
+    assert "chief_complaint" not in payload["record"] and payload["record"]["past_history"] == ""
+    assert payload["record_complete"] is False and payload["full_text"] == text
 
 
 @pytest.mark.asyncio
@@ -132,43 +143,56 @@ def test_legacy_signature_algorithm_is_unchanged():
 
 @pytest.mark.asyncio
 async def test_changed_primary_name_is_not_guessed_or_given_old_code(async_db):
-    """正文改名后无法确认原主诊断，冻结为明确失败，不能猜第一项或移植旧编码。"""
+    """正文改名后无法确认原主诊断：诊断整节放弃，不能猜第一项或移植旧编码；其余字段照常冻结。"""
     from app.his_adapter.record_projection import freeze_record_projection
-    text = render_record("outpatient", {"western_diagnosis": "新名称"})
+    text = render_record("outpatient", {"western_diagnosis": "新名称", "chief_complaint": "合成主诉"})
     await _signed(async_db, text)
     previous = {"diagnoses": [{"name": "旧名称", "category": "western", "code": "OLD", "is_primary": True}]}
     result = await freeze_record_projection(async_db, "projection-e", "outpatient", text, previous_projection=previous)
-    assert "主诊断" in result.get("error", "")
+    assert "error" not in result and result["complete"] is False
     assert "diagnoses" not in result, "失败候选仅作冻结依据，不得冒充可发送的诊断数组"
+    assert result["omitted"][-1]["fields"] == ["diagnoses"] and "主诊断" in result["omitted"][-1]["reason"]
+    assert result["record"]["chief_complaint"] == "合成主诉"
 
 
 @pytest.mark.asyncio
-async def test_legacy_diagnosis_without_frozen_primary_sends_full_text_only(async_db):
-    """旧版只有正文没有主诊断快照，不得用今天的主诊断伪装历史选择——诊断不发，只回写全文。"""
-    text = render_record("outpatient", {"western_diagnosis": "高血压病"})
+async def test_legacy_diagnosis_without_frozen_primary_omits_diagnoses_only(async_db):
+    """旧版只有正文没有主诊断快照，不得用今天的主诊断伪装历史选择——诊断不发，其余字段照发。"""
+    text = render_record("outpatient", {"western_diagnosis": "高血压病", "chief_complaint": "合成主诉"})
     await _signed(async_db, text)
-    _assert_full_text_only(await build_writeback_payload(async_db, "projection-e"), text)
+    payload = await build_writeback_payload(async_db, "projection-e")
+    assert payload["full_text"] == text and payload["record_complete"] is False
+    assert payload["record"]["chief_complaint"] == "合成主诉"
+    assert "diagnoses" not in payload
+    # 诊断被放弃且正文无中医内容：是否中医病历无法断定，is_tcm 缺省而不是发 false。
+    assert "is_tcm" not in payload
 
 
 def test_alias_sections_cannot_overwrite_same_field():
-    """同义标题不能覆盖同一个厂商字段，避免把一段医生正文悄悄丢掉。"""
+    """同义标题不能覆盖同一个厂商字段：两节都放弃该字段（不猜用哪一节），不把一段正文悄悄丢掉。"""
     from app.his_adapter.record_projection import project_record
-    with pytest.raises(ValueError, match="重复"):
-        project_record("admission_note", "【辅助检查】\n甲\n【辅助检查（入院前）】\n乙")
+    projection = project_record("admission_note", "【主诉】\n甲\n【辅助检查】\n乙\n【辅助检查（入院前）】\n丙")
+    assert "auxiliary_exam" not in projection["record"], "歧义字段整个缺省，不能发空串清空 HIS"
+    assert projection["record"]["chief_complaint"] == "甲"
+    assert projection["omitted"] == [{"section": "辅助检查、辅助检查（入院前）", "fields": ["auxiliary_exam"],
+                                      "reason": "同义章节重复映射到相同字段"}]
 
 
 def test_inline_second_diagnosis_label_is_not_part_of_name():
-    """第二个类别标签未分隔时必须报歧义，不能把中医标签并入西医名称。"""
+    """第二个类别标签未分隔时必须报歧义，不能把中医标签并入西医名称——诊断整节放弃。"""
     from app.his_adapter.record_projection import project_record
-    with pytest.raises(ValueError, match="诊断"):
-        project_record("emergency", "【诊断】\n西医诊断：甲 中医诊断：乙")
+    projection = project_record("emergency", "【主诉】\n胸痛\n【诊断】\n西医诊断：甲 中医诊断：乙")
+    assert "diagnoses" not in projection and projection["complete"] is False
+    assert "诊断" in projection["omitted"][0]["reason"]
+    assert projection["record"]["chief_complaint"] == "胸痛"
 
 
 def test_assessment_and_standalone_medication_cannot_overwrite():
-    """专项评估和独立用药节都投影同字段时必须拒绝覆盖。"""
+    """专项评估和独立用药节都投影同字段时必须拒绝覆盖：当前用药缺省。"""
     from app.his_adapter.record_projection import project_record
-    with pytest.raises(ValueError, match="重复"):
-        project_record("admission_note", "【当前用药】\n甲\n【专项评估】\n· 当前用药：乙")
+    projection = project_record("admission_note", "【当前用药】\n甲\n【专项评估】\n· 当前用药：乙")
+    assert "current_medications" not in projection["record"]
+    assert projection["omitted"][0]["fields"] == ["current_medications"]
 
 
 @pytest.mark.asyncio
@@ -239,14 +263,19 @@ def test_exam_leading_free_text_goes_to_physical_exam():
     ("中医诊断：感冒\n西医诊断：感冒", True),               # 类别都明确且不同，不算重复
 ])
 def test_same_name_diagnoses_duplicate_rule(body, ok):
-    """同名诊断只要有一条没写类别就算重复——否则补编码后两条完全相同，签发确认会莫名被拒。"""
-    from app.his_adapter._projection_parse import ProjectionError
+    """同名诊断只要有一条没写类别就算重复——否则补编码后两条完全相同，签发确认会莫名被拒。
+
+    部分拆分后：重复只放弃诊断这一节（diagnoses 整个缺省），其余字段照常拆出。
+    """
     from app.his_adapter.record_projection import project_record
     blank = "中医诊断：[未填写，需补充]\n西医诊断：[未填写，需补充]"
-    text = render_record("outpatient", {})
+    text = render_record("outpatient", {"chief_complaint": "合成主诉"})
     assert blank in text
+    projection = project_record("outpatient", text.replace(blank, body))
+    assert projection["record"]["chief_complaint"] == "合成主诉"
     if ok:
-        assert len(project_record("outpatient", text.replace(blank, body))["diagnoses"]) == 2
+        assert len(projection["diagnoses"]) == 2 and projection["complete"] is True
     else:
-        with pytest.raises(ProjectionError, match="重复"):
-            project_record("outpatient", text.replace(blank, body))
+        assert "diagnoses" not in projection and projection["complete"] is False
+        assert [e["fields"] for e in projection["omitted"]] == [["diagnoses"]]
+        assert "重复" in projection["omitted"][0]["reason"]

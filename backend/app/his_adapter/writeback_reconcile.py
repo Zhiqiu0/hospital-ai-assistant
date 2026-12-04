@@ -13,161 +13,55 @@
   reconcile_attempts  : 本对账任务对该文书累计重投次数
   reconcile_exhausted : True 表示已达上限、放弃自动重投（待人工处理）
 
+2026-12-04：refresh_failed 只补发刷新不重发整份；his_finalized（HIS 已定稿拒收）
+不在重投集合里；对账节流改为全局每周期最多一轮（见 reconcile_loop）。
+候选筛选与计数落库拆到 writeback_reconcile_store.py（本模块再导出旧名字）。
+
 调用：main.py lifespan 起 reconcile_loop 常驻任务（受 HIS 保险丝保护）。
 """
 import asyncio
 import logging
-from datetime import datetime, timedelta
-
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.his_adapter.writeback_reconcile_store import (  # noqa: F401  再导出，保持旧导入面
+    _RETRYABLE_STATUSES, RECONCILE_WINDOW_DAYS, SCAN_LIMIT, _entry_key,
+    _find_candidates, _mark_reconcile, _reset_reconcile_attempts,
+)
 from app.his_adapter.ws_manager import his_ws_manager
-from app.models.encounter import Encounter
-from app.models.medical_record import MedicalRecord
 
 logger = logging.getLogger(__name__)
 
-RECONCILE_INTERVAL_SECONDS = 300   # 对账周期：每 5 分钟扫一次
-RECONCILE_WINDOW_DAYS = 3          # 只对账最近 3 天内**签发**的病历（更早的失败已人工介入）
+RECONCILE_INTERVAL_SECONDS = 300   # 对账周期：全局（跨 worker）每 5 分钟最多一轮
 MAX_RECONCILE_ATTEMPTS = 5         # 自动重投上限，超过报警并停手
-SCAN_LIMIT = 200                   # 单轮最多处理条数，防一次扫太多
-LOCK_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS - 30   # 270s：锁 TTL
-# 单轮处理截止余量（2026-08-13 第二轮审计修复）：单条回写最坏可达 180s
-# （HTTP 写入/刷新各 3 次 × 30s 超时），只要 2 条走满超时就会超过锁 TTL——
-# 锁中途过期后另一 worker 会对同一批候选并发重投，HIS 收到双份病历。
-# 现在给每轮设截止时间：剩余时间不足一条最坏耗时就收工，剩下的下轮再做，
-# 保证锁绝不会在处理途中过期。
-ROUND_DEADLINE_MARGIN_SECONDS = 60
-
-# 视为「回写未成功、需重投」的状态；success 是成功，skipped 是 WS/HTTP 都不在线
-# （连接恢复后应重投，故也纳入对账）。
-_RETRYABLE_STATUSES = {"skipped", "write_failed", "refresh_failed", "error"}
-
-
-def _entry_key(rec: MedicalRecord) -> str:
-    """文书级状态键（与 writeback_sender._record_key 同构）：record_type:record_no。"""
-    return "{}:{}".format(
-        rec.record_type or "",
-        rec.record_no if rec.record_no is not None else "0",
-    )
-
-
-async def _find_candidates(db: AsyncSession) -> list[tuple[Encounter, MedicalRecord]]:
-    """找出「已签发 + HIS 来源 + 该文书回写未成功且未耗尽」的 (接诊, 文书) 对。
-
-    2026-08-29 粒度下沉：此前按接诊级 writeback.status 精筛，住院多文书时
-    后一份的 success 覆盖前一份的失败，漏推的文书永远不会成为候选。
-    现在逐份文书看 writeback_records[key]：缺失（从未推过/旧数据）或状态
-    属可重试集且未耗尽，就把这份文书列为重投对象。旧接诊级状态只做展示，
-    不再参与对账判定。（存量已成功的文书缺 per-record 键会被重推一次——
-    回写按规范 §2.5 幂等覆盖，多推无害，还能顺带补上历史漏推。）
-
-    JSONB 明细在 Python 侧过滤（SQLite 测试库不支持 .astext；生产候选量小）。
-    """
-    window_start = datetime.now() - timedelta(days=RECONCILE_WINDOW_DAYS)
-
-    # 窗口卡在**病历签发时间**上，不是接诊开始时间（2026-08-14 第六轮审计修复）。
-    #
-    # 原先条件是 `Encounter.visited_at >= window_start`——接诊**开始**于 3 天内。
-    # 门急诊当天接诊当天签发，两者差不多；但住院一次接诊长达十几天，
-    # 病人第 5 天签发的病程，接诊早已在窗口外 → 对账根本扫不到它，
-    # 回写失败后**永远不重投、也不告警**，而这正是对账存在的意义。
-    # 回写该不该重投，取决于病历什么时候签发的，与接诊什么时候开始无关。
-    submitted_enc_ids = select(MedicalRecord.encounter_id).where(
-        MedicalRecord.status == "submitted",
-        MedicalRecord.submitted_at >= window_start,
-    )
-    rows = (await db.execute(
-        select(Encounter).where(
-            Encounter.his_external_ref.isnot(None),
-            Encounter.status != "cancelled",
-            Encounter.id.in_(submitted_enc_ids),
-        # LIMIT 不能加在这里（2026-08-13 第五轮审计修复）：粗筛只按"HIS 来源 +
-        # 近窗口 + 有已签发病历"取，真正的"回写未成功"判定在下面的 Python 精筛。
-        # 把 200 条上限压在精筛之前，等于按接诊时间截断——高峰期前 200 条里可能
-        # 全是已回写成功的，真正需要重投的排在后面，永远轮不到，病历静默漏回写。
-        # 改为按时间倒序多取一些，精筛后再截断。
-        ).order_by(Encounter.visited_at.desc()).limit(SCAN_LIMIT * 10)
-    )).scalars().all()
-
-    his_encs = {enc.id: enc for enc in rows
-                if (enc.his_external_ref or {}).get("source") == "admit_push"}
-    if not his_encs:
-        return []
-    # 该批接诊的全部已签发文书（窗口内签发的才需要对账）
-    recs = (await db.execute(
-        select(MedicalRecord).where(
-            MedicalRecord.encounter_id.in_(list(his_encs)),
-            MedicalRecord.status == "submitted",
-            MedicalRecord.submitted_at >= window_start,
-        ).order_by(MedicalRecord.submitted_at.desc())
-    )).scalars().all()
-
-    candidates: list[tuple[Encounter, MedicalRecord]] = []
-    for rec in recs:
-        enc = his_encs[rec.encounter_id]
-        wbr = (enc.his_external_ref or {}).get("writeback_records") or {}
-        entry = wbr.get(_entry_key(rec)) or {}
-        if entry.get("reconcile_exhausted"):
-            continue
-        status = entry.get("status")
-        if status is None or status in _RETRYABLE_STATUSES:
-            candidates.append((enc, rec))
-        if len(candidates) >= SCAN_LIMIT:
-            break   # 精筛后才截断，保证拿到的都是真正需要重投的
-    return candidates
-
-
-async def _reset_reconcile_attempts(
-    db: AsyncSession, encounter_id: str, key: str,
-) -> None:
-    """把该文书的重投计数清零（HIS 整体离线：告警但不放弃，等对方恢复继续重试）。"""
-    # 行锁与 sender 落库口径统一（2026-08-29 第九轮）：防并发读改写抹条目
-    enc = await db.get(Encounter, encounter_id, with_for_update=True)
-    if enc is None:
-        return
-    ref = dict(enc.his_external_ref or {})
-    wbr = dict(ref.get("writeback_records") or {})
-    entry = dict(wbr.get(key) or {})
-    entry["reconcile_attempts"] = 0
-    wbr[key] = entry
-    ref["writeback_records"] = wbr
-    enc.his_external_ref = ref
-    await db.commit()
-
-
-async def _mark_reconcile(
-    db: AsyncSession, encounter_id: str, key: str, *, exhausted: bool,
-) -> None:
-    """累加该文书的重投次数；exhausted=True 标记放弃（JSONB 整体重赋值才被侦测为脏）。"""
-    # 行锁同上（2026-08-29 第九轮）
-    enc = await db.get(Encounter, encounter_id, with_for_update=True)
-    if enc is None or not enc.his_external_ref:
-        return
-    ref = dict(enc.his_external_ref)
-    wbr = dict(ref.get("writeback_records") or {})
-    entry = dict(wbr.get(key) or {})
-    entry["reconcile_attempts"] = int(entry.get("reconcile_attempts") or 0) + 1
-    if exhausted:
-        entry["reconcile_exhausted"] = True
-    wbr[key] = entry
-    ref["writeback_records"] = wbr
-    enc.his_external_ref = ref
-    await db.commit()
+# 「频率闸门」与「互斥锁」拆成两个 Redis 键（2026-12-04 二次修订）：
+# 此前一把锁兼做两件事（TTL=周期 300s、跑完不释放），但单条回写最坏可超 120s
+# （WS 有多条半死连接时逐条换线、每条消息 40s；HTTP 写入+刷新约 186s），
+# 300s 的锁会在处理途中过期，另一 worker 可能并发重投同一条，HIS 收到双份病历。
+#   闸门键：SET NX EX=周期，**不释放**——抢到才跑本周期，本周期内不会再跑第二轮；
+#   互斥锁：TTL 远大于单轮最坏耗时，本轮结束（含异常）**释放**；持锁 worker 崩溃时
+#           锁到期自愈。沿用旧键名：滚动发版新旧代码共存时，老代码抢的也是这个键，
+#           两边天然互斥，不会双跑。
+RECONCILE_GATE_KEY = "his:wb:reconcile:gate"
+GATE_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS
+RECONCILE_LOCK_KEY = "his:wb:reconcile:lock"
+# 900s（2026-12-04）：发版时进程被杀来不及释放锁，对账最多停 15 分钟而非 30 分钟；
+# 仍远大于单轮预算 240s + 单条最坏约 365s。
+LOCK_TTL_SECONDS = 900
+# 单轮预算：抢到后 240s 起不再开始新条目，剩余留待下轮。240s + 单条最坏耗时
+# 小于互斥锁 TTL 900s，锁不会在处理途中过期。
+ROUND_BUDGET_SECONDS = 240
 
 
 async def reconcile_once(deadline: float | None = None) -> int:
     """跑一轮对账：重投未成功的回写，返回本轮处理的条数。
 
     Args:
-        deadline: asyncio 事件循环时刻（loop.time() 口径）。到点即收工，
-            剩余候选留给下一轮——用于保证持锁时长不超过锁 TTL（见
-            ROUND_DEADLINE_MARGIN_SECONDS 说明）。None=不限（单测用）。
+        deadline: asyncio 事件循环时刻（loop.time() 口径）。到点即不再开始新条目，
+            剩余候选留给下一轮——用于保证持锁时长远小于互斥锁 TTL（见
+            ROUND_BUDGET_SECONDS 说明）。None=不限（单测用）。
     """
     from app.database import AsyncSessionLocal
-    from app.his_adapter.writeback_sender import send_writeback
+    from app.his_adapter.writeback_sender import send_refresh_only, send_writeback
 
     async with AsyncSessionLocal() as db:
         candidates = await _find_candidates(db)
@@ -207,6 +101,10 @@ async def reconcile_once(deadline: float | None = None) -> int:
             async with AsyncSessionLocal() as db:
                 await _mark_reconcile(db, enc.id, key, exhausted=True)
             continue
+        # refresh_failed 只补发刷新（2026-12-04）：写入其实已成功（HIS 回过 code=0），
+        # 整份重投既是无意义重复写入，也是「覆盖 HIS 已定稿病历」的主要风险来源。
+        # 本地执行与跨 worker 广播两条路都带上这个标记，由执行端调 send_refresh_only。
+        refresh_only = wb.get("status") == "refresh_failed"
         # 跨 worker 盲区修复（2026-09-23 复检彩排实锤）：reconcile 此前一律
         # 本地直调 send_writeback，而 ws_manager 是**进程内**注册表——生产
         # --workers 2 时厂商连接与对账锁各有 50% 概率落在不同进程，异
@@ -222,16 +120,19 @@ async def reconcile_once(deadline: float | None = None) -> int:
                 await _mark_reconcile(db, enc.id, key, exhausted=False)
             await dispatch_writeback(
                 enc.id, str(enc.doctor_id or ""), enc.visit_no or "",
-                record_id=rec.id,
+                record_id=rec.id, refresh_only=refresh_only,
             )
             processed += 1
             logger.info("his_wb.reconcile: 本进程无连接，重投已广播跨 worker 执行 "
-                        "encounter=%s record=%s", enc.id, key)
+                        "encounter=%s record=%s refresh_only=%s", enc.id, key, refresh_only)
             continue
-        # 重投：send_writeback 会重新落库 writeback.status
+        # 重投：send_writeback / send_refresh_only 都会重新落库该文书状态
         try:
             async with AsyncSessionLocal() as db:
-                result = await send_writeback(db, enc.id, record_id=rec.id)
+                if refresh_only:
+                    result = await send_refresh_only(db, enc.id, record_id=rec.id)
+                else:
+                    result = await send_writeback(db, enc.id, record_id=rec.id)
             # 只有失败才累计对账次数（2026-08-29 第五轮审计）：成功时 sender
             # 已把计数清零，这里再无条件 +1 会在 success 记录上残留
             # attempts=1，下次失败从 1 起算，5 次上限实际只剩 4 次。
@@ -239,8 +140,8 @@ async def reconcile_once(deadline: float | None = None) -> int:
                 async with AsyncSessionLocal() as db:
                     await _mark_reconcile(db, enc.id, key, exhausted=False)
             processed += 1
-            logger.info("his_wb.reconcile: 重投 encounter=%s record=%s → %s",
-                        enc.id, key, result.status)
+            logger.info("his_wb.reconcile: 重投 encounter=%s record=%s refresh_only=%s → %s",
+                        enc.id, key, refresh_only, result.status)
         except Exception:
             logger.exception("his_wb.reconcile: 重投异常 encounter=%s record=%s",
                              enc.id, key)
@@ -256,41 +157,68 @@ async def reconcile_once(deadline: float | None = None) -> int:
     return processed
 
 
-async def reconcile_loop() -> None:
-    """回写对账常驻任务（main.py lifespan 启动，受 HIS 保险丝保护）。
+async def _run_round_if_due() -> bool:
+    """抢互斥锁 + 本周期闸门，都抢到才跑一轮；返回是否真的跑了（单测直接驱动它）。
 
-    多 worker 防重：每轮先抢 Redis 锁，只让一个 worker 真正对账，避免两 worker
-    同时重投同一接诊造成 HIS 双写。
-
-    2026-08-13 第二轮审计修复两处：
-      1. fail_open=False——生产是 2 worker（不是注释原先假设的单进程），
-         Redis 挂时若 fail-open 两个 worker 会同时对账，双写进 HIS 病案。
-         重复回写有对外副作用，宁可这轮不做。
-      2. 单轮设截止时间——锁 TTL 270s 而单条最坏 180s，原先跑满就会锁中途
-         过期、另一 worker 并发重投同一批。现在到点收工，锁绝不中途失效。
+      - 互斥：先抢互斥锁 RECONCILE_LOCK_KEY（TTL 900s），抢不到说明有 worker 正在跑
+        （或滚动发版时老代码持着旧锁），直接跳过；本轮结束无论成败都释放；
+      - 节流：再抢闸门 RECONCILE_GATE_KEY（EX=周期，不释放），抢不到说明本周期已跑过，
+        释放互斥锁后跳过——于是全局每 5 分钟最多一轮，与各 worker 的 sleep 相位无关；
+        先锁后闸：没抢到锁时不消耗闸门，老锁到期后不用再空等一个周期；
+      - 预算：抢到后 ROUND_BUDGET_SECONDS 起不再开始新条目；
+      - 自愈：持锁 worker 崩溃，互斥锁到期自动消失，闸门下周期自然放行。
+    fail_open=False 保持不变：Redis 不可用时这轮不做，宁缺勿双写。
     """
     from app.services.redis_cache import redis_cache
 
+    token = await redis_cache.acquire_lock(
+        RECONCILE_LOCK_KEY, ttl=LOCK_TTL_SECONDS, fail_open=False
+    )
+    if token is None:
+        return False  # 正在有 worker 跑 / Redis 不可用 → 跳过
+    try:
+        gate = await redis_cache.acquire_lock(
+            RECONCILE_GATE_KEY, ttl=GATE_TTL_SECONDS, fail_open=False
+        )
+        if gate is None:
+            return False  # 本周期已有 worker 跑过 / Redis 不可用 → 跳过
+        deadline = asyncio.get_running_loop().time() + ROUND_BUDGET_SECONDS
+        n = await reconcile_once(deadline=deadline)
+        if n:
+            logger.info("his_wb.reconcile: 本轮重投 %d 条", n)
+        return True
+    finally:
+        # 互斥锁只管「正在跑」：本轮结束（含异常、含没抢到闸门）立即释放
+        await redis_cache.release_lock(RECONCILE_LOCK_KEY, token)
+
+
+async def reconcile_loop() -> None:
+    """回写对账常驻任务（main.py lifespan 启动，受 HIS 保险丝保护）。
+
+    多 worker 防重：每轮先抢 Redis 互斥锁与闸门，只让一个 worker 真正对账，避免两 worker
+    同时重投同一接诊造成 HIS 双写。
+
+    2026-08-13 第二轮审计修复两处（本次改动保留）：
+      1. fail_open=False——生产是 2 worker（不是注释原先假设的单进程），
+         Redis 挂时若 fail-open 两个 worker 会同时对账，双写进 HIS 病案。
+         重复回写有对外副作用，宁可这轮不做。
+      2. 单轮设截止时间——单条回写可能很慢，跑满会让锁中途过期、另一 worker
+         并发重投同一批。现在到点不再开新条目，且互斥锁 TTL 远大于单轮最坏耗时。
+
+    2026-12-04 修「对账频率是设计值两倍」（生产日志：同一份失败病历 2.5~4 分钟
+    就重投一次，5 次上限约 15 分钟耗尽，设计意图约 25 分钟）：
+      根因：旧实现锁 TTL 270s，且**每轮结束立即 release_lock**。锁只在「正在跑」
+      期间互斥，不管「这个周期跑没跑过」。两个 worker 各自 sleep(300)、相位错开
+      （如 A 在 0/300/600s、B 在 150/450/750s 醒来）时，A 跑完释放，B 醒来照样
+      抢到——每 300s 实际跑两轮，间隔约 150s。
+      修法：锁 TTL 改为整个周期且不释放，锁从「互斥锁」变成「周期闸」。
+      二次修订（同日）：周期闸兼做互斥锁余量不足，拆成闸门键 + 互斥锁两个键，
+      见 _run_round_if_due。
+    """
     while True:
         try:
             await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
-            # 锁 TTL 略短于周期，正常单轮跑完自然释放；worker 崩溃也能到期自愈
-            token = await redis_cache.acquire_lock(
-                "his:wb:reconcile:lock", ttl=LOCK_TTL_SECONDS, fail_open=False
-            )
-            if token is None:
-                continue  # 另一 worker 正在对账 / Redis 不可用 → 本轮跳过
-            try:
-                deadline = (asyncio.get_running_loop().time()
-                            + LOCK_TTL_SECONDS - ROUND_DEADLINE_MARGIN_SECONDS)
-                n = await reconcile_once(deadline=deadline)
-                if n:
-                    logger.info("his_wb.reconcile: 本轮重投 %d 条", n)
-            finally:
-                try:
-                    await redis_cache.release_lock("his:wb:reconcile:lock", token)
-                except Exception:
-                    pass  # 释放失败靠 TTL 到期兜底
+            await _run_round_if_due()
         except asyncio.CancelledError:
             raise
         except Exception:
