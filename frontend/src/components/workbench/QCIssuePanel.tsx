@@ -143,8 +143,8 @@ export default function QCIssuePanel() {
     }
     const fix = qcFixTexts[idx]?.trim() || ''
     if (!fix) return
-    // 写入前先快照该字段当时的真实状态，撤销时据此精准还原
-    const snapshot = snapshotFieldState(recordContent, item.field_name)
+    // 写入前快照该字段真实状态（传 fix：连带改写的同章节子行一并快照），撤销时据此精准还原
+    const snapshot = snapshotFieldState(recordContent, item.field_name, fix)
     const nextContent = writeSectionToRecord(recordContent, item.field_name, fix)
     // 安全网：若内容完全没变（映射缺失或 field_name 是全文类 "content" 等），
     // 不静默跳过，明确提示医生，避免"按了没反应"的体验

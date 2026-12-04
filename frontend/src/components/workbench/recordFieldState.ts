@@ -3,62 +3,46 @@
  *
  * 2026-06-11 从 qcFieldMaps.ts 拆出，内容零改动。
  * 依赖 recordSectionWriter 的写入函数做撤销回写。
+ * 2026-12-04：行级快照/还原底层搬到 recordLineOps.ts（本文件超 250 行上限）；
+ * 新增"连带子行"快照——修复文本里带了同章节其他子行时一并记录、撤销时一并还原。
  */
+import { restoreSiblingLines, snapshotSiblingLines } from './lineFixSplitter'
 import { FIELD_TO_SECTION, FIELD_TO_LINE_PREFIX } from './qcFieldConstants'
 import { FIELD_NAME_LABEL } from './qcFieldMeta'
-import { writeSectionToRecord, normalizeColon } from './recordSectionWriter'
+import {
+  normalizeColon,
+  PLACEHOLDER_TEXT,
+  restoreLineFromSnapshot,
+  snapshotLine,
+  type FieldSnapshot,
+} from './recordLineOps'
+import { writeSectionToRecord } from './recordSectionWriter'
 
-/**
- * 字段级"写入前快照"——记录该字段在写入前的真实状态，供精准撤销用。
- *
- * 三种状态：
- *   - 'absent'      ：该字段对应的行 / 章节内容**不存在**（LLM 生成的精简版没生成）
- *   - 'placeholder' ：行 / 章节存在但内容是 "[未填写，需补充]"
- *   - 'value'       ：行 / 章节存在且有具体内容（医生之前手填的）
- *
- * 撤销语义：
- *   - 'absent'      → 删除该行 / 清空章节（恢复成"原本就没"）
- *   - 'placeholder' → 写回占位符（用户原本就看到占位符，撤销后还看到占位符）
- *   - 'value'       → 写回原值（用户手写过的内容不能丢）
- */
-export interface FieldSnapshot {
-  state: 'absent' | 'placeholder' | 'value'
-  /** state='value' 时存原内容；其他状态忽略 */
-  value?: string
-}
-
-const PLACEHOLDER_TEXT = '[未填写，需补充]'
+// FieldSnapshot 类型定义（三态语义 + siblings 连带子行）见 recordLineOps.ts，
+// 这里 re-export 维持 qcFieldMaps 桶文件既有导出不变
+export type { FieldSnapshot } from './recordLineOps'
 
 /**
  * 读取指定字段在病历里的当前状态——给"写入前快照"用。
  *
  * 行级字段（FIELD_TO_LINE_PREFIX）：找前缀匹配的行
  * 章节级字段（FIELD_TO_SECTION）：找对应章节的内容
+ *
+ * fixText（2026-12-04 新增，可选）：即将写入的修复文本。传入时若其中含同章节
+ * 其他子行（如中医诊断框里写了"西医诊断：…"），会把这些被连带改写的行也拍下快照，
+ * 存进 snapshot.siblings，让一次写入改了多行时撤销也能全部还原。
  */
-export function snapshotFieldState(content: string, fieldName: string): FieldSnapshot {
+export function snapshotFieldState(
+  content: string,
+  fieldName: string,
+  fixText?: string
+): FieldSnapshot {
   // 行级字段
   const lineConfig = FIELD_TO_LINE_PREFIX[fieldName]
   if (lineConfig) {
-    const normPrefix = normalizeColon(lineConfig.prefix)
-    const lines = content.split('\n')
-    for (const line of lines) {
-      if (normalizeColon(line.trim()).startsWith(normPrefix)) {
-        // 取出"前缀后的值部分"
-        const afterPrefix = line
-          .trim()
-          .substring(
-            line.trim().indexOf(lineConfig.prefix.replace(/[:：]/g, '')) + lineConfig.prefix.length
-          )
-          .trim()
-        // mode='whole_line' 时整行就是值（如 "T:36.5℃ P:78..."）
-        const value = lineConfig.mode === 'whole_line' ? line.trim() : afterPrefix
-        if (!value || value === PLACEHOLDER_TEXT) {
-          return { state: 'placeholder' }
-        }
-        return { state: 'value', value: line } // 存整行便于精确还原
-      }
-    }
-    return { state: 'absent' }
+    const own = snapshotLine(content, lineConfig.prefix, lineConfig.mode || 'value')
+    const siblings = fixText ? snapshotSiblingLines(content, fieldName, fixText) : []
+    return siblings.length > 0 ? { ...own, siblings } : own
   }
 
   // 章节级字段
@@ -88,6 +72,7 @@ export function snapshotFieldState(content: string, fieldName: string): FieldSna
  *   - 'absent'      → 删除该行
  *   - 'placeholder' → 行内容置为占位符
  *   - 'value'       → 把原行写回（含前缀）
+ *   - 另有 siblings → 被连带改写的子行逐一还原（仅当该行仍是本次写入结果时）
  *
  * 章节级字段：
  *   - 'absent'      → 章节内容清空（保留 header）
@@ -101,13 +86,17 @@ export function restoreFieldState(
 ): string {
   const lineConfig = FIELD_TO_LINE_PREFIX[fieldName]
   if (lineConfig) {
-    return restoreLineFromSnapshot(
+    const restored = restoreLineFromSnapshot(
       content,
       lineConfig.section,
       lineConfig.prefix,
       snapshot,
       lineConfig.mode || 'value'
     )
+    // 连带子行：写入时是"先本字段后子行"，撤销时本字段已还原，再逆序还原子行
+    return snapshot.siblings
+      ? restoreSiblingLines(restored, fieldName, snapshot.siblings)
+      : restored
   }
   // 章节级：用 writeSectionToRecord 逻辑回滚
   if (snapshot.state === 'value' && snapshot.value !== undefined) {
@@ -115,66 +104,6 @@ export function restoreFieldState(
   }
   // absent / placeholder 都用空串走 writeSectionToRecord，效果是清空章节内容（保留 header）
   return writeSectionToRecord(content, fieldName, '')
-}
-
-/** 行级字段的快照还原（含"删除整行"分支）。 */
-function restoreLineFromSnapshot(
-  content: string,
-  sectionHeader: string,
-  linePrefix: string,
-  snapshot: FieldSnapshot,
-  mode: 'value' | 'whole_line'
-): string {
-  const sectionPattern = /【[^】]+】/g
-  const matches: Array<{ index: number; header: string }> = []
-  let m: RegExpExecArray | null
-  while ((m = sectionPattern.exec(content)) !== null) {
-    matches.push({ index: m.index, header: m[0] })
-  }
-  const sectionIdx = matches.findIndex(s => s.header === sectionHeader)
-  if (sectionIdx === -1) return content // 章节都不在了，撤销也没意义
-
-  const sectionStart = matches[sectionIdx].index
-  const sectionEnd =
-    sectionIdx + 1 < matches.length ? matches[sectionIdx + 1].index : content.length
-  const sectionText = content.slice(sectionStart, sectionEnd)
-  const lines = sectionText.split('\n')
-  const normPrefix = normalizeColon(linePrefix)
-
-  // 找当前行
-  const lineIdx = lines.findIndex(line => normalizeColon(line.trim()).startsWith(normPrefix))
-
-  if (snapshot.state === 'absent') {
-    // 删除该行（写入前根本没这行）
-    if (lineIdx === -1) return content // 已经没了，nothing to do
-    const newLines = lines.filter((_, i) => i !== lineIdx)
-    return content.slice(0, sectionStart) + newLines.join('\n') + content.slice(sectionEnd)
-  }
-
-  // 'placeholder' 或 'value'：替换 / 插入该行
-  const restoredLine =
-    snapshot.state === 'value' && snapshot.value !== undefined
-      ? snapshot.value
-      : mode === 'whole_line'
-        ? PLACEHOLDER_TEXT
-        : `${linePrefix}${PLACEHOLDER_TEXT}`
-
-  if (lineIdx !== -1) {
-    const newLines = [...lines]
-    newLines[lineIdx] = restoredLine
-    return content.slice(0, sectionStart) + newLines.join('\n') + content.slice(sectionEnd)
-  }
-  // 该行不存在却要还原成 placeholder/value——通常不会走到（snapshot.state='absent' 才会缺行）
-  // 防御性兜底：在章节末尾插入
-  const newLines = [...lines]
-  while (newLines.length > 1 && !newLines[newLines.length - 1].trim()) newLines.pop()
-  newLines.push(restoredLine)
-  return (
-    content.slice(0, sectionStart) +
-    newLines.join('\n') +
-    '\n' +
-    content.slice(sectionEnd).trimStart()
-  )
 }
 
 /**
