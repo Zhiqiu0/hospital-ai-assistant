@@ -56,6 +56,52 @@ it('签发需明确核对诊断与主诊断，提交不携带旧编码', async (
     )
   )
 })
+it('部分拆分：列出只随全文回写的内容；诊断节放弃时不列诊断，仍可签发', async () => {
+  vi.mocked(api.post).mockImplementation(async url =>
+    String(url).endsWith('diagnosis-preview')
+      ? {
+          ...preview,
+          diagnoses: [],
+          requires_confirmation: false,
+          record_complete: false,
+          omitted: [
+            {
+              section: '模板外章节',
+              fields: [],
+              reason: '存在模板外的自定义章节，内容只随全文回写',
+            },
+            { section: '诊断', fields: ['diagnoses'], reason: '中医诊断合并行格式有歧义' },
+          ],
+        }
+      : { submitted_at: '2026-10-12' }
+  )
+  render(<FinalRecordModal open onCancel={vi.fn()} />)
+  expect(await screen.findByText(/以下内容未能可靠拆分/)).toBeInTheDocument()
+  expect(screen.getByText(/模板外章节（存在模板外的自定义章节/)).toBeInTheDocument()
+  expect(screen.getByText(/本次不向医院系统回写诊断条目/)).toBeInTheDocument()
+  expect(screen.queryByRole('radio')).toBeNull()
+  expect(screen.queryByText(/正文未识别到诊断/)).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: /已人工核查正文/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /认真阅读/ }))
+  fireEvent.click(screen.getByRole('button', { name: /确认签发/ }))
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      '/medical-records/quick-save',
+      expect.not.objectContaining({ confirmed_diagnoses: expect.anything() })
+    )
+  )
+})
+it('全部拆分成功时不显示任何拆分提示', async () => {
+  vi.mocked(api.post).mockImplementation(async url =>
+    String(url).endsWith('diagnosis-preview')
+      ? { ...preview, record_complete: true, omitted: [] }
+      : { submitted_at: '2026-10-12' }
+  )
+  render(<FinalRecordModal open onCancel={vi.fn()} />)
+  await screen.findByRole('radio', { name: /最终诊断甲/ })
+  expect(screen.queryByText(/未能可靠拆分/)).toBeNull()
+  expect(screen.queryByText(/只向医院系统回写全文/)).toBeNull()
+})
 it('正文变化立即作废诊断确认，旧预览响应不能恢复确认', async () => {
   render(<FinalRecordModal open onCancel={vi.fn()} />)
   await screen.findByRole('radio', { name: /最终诊断甲/ })

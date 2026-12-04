@@ -1,5 +1,6 @@
 """严格分段与体征解析：不借用带启发式的质控解析器，不从自由叙述猜字段。"""
 import re
+from dataclasses import dataclass, field
 
 from app.his_adapter._projection_templates import (
     FOOTERS, FULLTEXT_ONLY_SECTIONS, TEMPLATES, TITLES, VITAL_FIELDS,
@@ -8,6 +9,29 @@ from app.his_adapter._projection_templates import (
 
 class ProjectionError(ValueError):
     """可签发但不能安全逐字段回写；消息不含患者正文。"""
+
+
+def reason_of(exc: ProjectionError) -> str:
+    """放弃原因只保留问题描述，去掉整体失败时代的「HIS回写失败：」前缀；不含正文。"""
+    return str(exc).removeprefix("HIS回写失败：")
+
+
+@dataclass
+class SplitResult:
+    """以章节为单位的分段结果（2026-12-04 由「全有或全无」改为部分拆分）。
+
+    sections：按出现顺序的已识别章节；值为 None 表示该节存在但内容不可用（重复/标记歧义），
+              不可用原因记在 reasons 里，由投影层放弃这一节对应的全部字段。
+    onset：门急诊病发时间；None 表示页眉拆不开，onset_time 须缺省而非清空。
+    omitted：与具体字段无关或只涉及页眉的放弃项，元素为 (章节称谓, 字段集合, 原因)。
+    stray：正文里有无法归属到任何已识别章节的内容（模板外章节、页眉不认识、【】错位）——
+           此时正文里「没出现的章节」也可能藏在这些内容里，投影层不得把它们当作删除去清空。
+    """
+    sections: dict[str, str | None] = field(default_factory=dict)
+    reasons: dict[str, str] = field(default_factory=dict)
+    onset: str | None = ""
+    omitted: list[tuple[str, set, str]] = field(default_factory=list)
+    stray: bool = False
 
 
 def value_of(text: str) -> str:
@@ -34,8 +58,8 @@ def split_labeled(text: str, labels: tuple[str, ...]) -> dict[str, str]:
     return result
 
 
-def split_sections(record_type: str, text: str) -> tuple[dict[str, str], str]:
-    """识别十类规范正文及其页眉，返回章节和门急诊病发时间。"""
+def split_sections(record_type: str, text: str) -> SplitResult:
+    """识别十类规范正文及其页眉；局部问题只记入结果，整篇认不出一个规范章节才抛错。"""
     if record_type not in TEMPLATES or not isinstance(text, str) or not text.strip():
         raise ProjectionError("HIS回写失败：文书类型或正文格式不受支持")
     template = TEMPLATES[record_type]
@@ -46,36 +70,53 @@ def split_sections(record_type: str, text: str) -> tuple[dict[str, str], str]:
     matches = list(pattern.finditer(text))
     if not matches:
         raise ProjectionError("HIS回写失败：未识别规范文书章节")
+    result = SplitResult()
     header = text[:matches[0].start()].strip()
-    onset = ""
     if record_type in {"outpatient", "emergency"}:
         if header:
-            match = re.fullmatch(r"就诊时间[：:]([^\n]*)[ \t\u3000]+病发时间[：:]([^\n]*)", header)
-            if not match:
-                raise ProjectionError("HIS回写失败：门急诊页眉格式无法识别")
-            onset = value_of(match[2])
+            match = re.fullmatch(r"就诊时间[：:]([^\n]*)[ \t　]+病发时间[：:]([^\n]*)", header)
+            if match:
+                result.onset = value_of(match[2])
+            else:
+                # 页眉拆不开：病发时间缺省（不发空串清空 HIS），页眉内容只随全文。
+                result.onset, result.stray = None, True
+                result.omitted.append(("页眉", {"onset_time"}, "门急诊页眉格式无法识别"))
     elif header and header != TITLES.get(record_type):
         title = {"course_record": "病程记录", "senior_round": "上级医师查房记录", "post_op_record": "术后病程记录"}.get(record_type)
         # 只允许模板中的日期、时点、术后天数及查房医师行；不吞掉其他前导正文。
         first, *rest = header.splitlines()
         allowed = title and re.fullmatch(r"[\d_年月日时分 :：/\-]+" + title + r"(?:（术后第[\d_]+天）)?", first)
         if not allowed or len(rest) > 1 or (rest and not re.fullmatch(r"查房医师[：:][^\n]+", rest[0])):
-            raise ProjectionError("HIS回写失败：住院文书页眉格式无法识别")
-    result = {}
+            # 住院页眉本身不对应回写字段，但其中的文字无法归属，按「有无法归属内容」处理。
+            result.stray = True
+            result.omitted.append(("页眉", set(), "住院文书页眉格式无法识别"))
     for i, match in enumerate(matches):
         name = match.group("bracket") or match.group("flat")
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        body = text[match.end():end].strip()
         # 系统自身追加的全文专属章节（如追问补充）对所有文书放行；投影阶段按「无对应字段」跳过。
         if (name not in template and name not in FOOTERS.get(record_type, ())
                 and name not in FULLTEXT_ONLY_SECTIONS):
-            raise ProjectionError("HIS回写失败：存在未支持的自定义章节")
-        if name in result:
-            raise ProjectionError("HIS回写失败：存在重复章节")
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        body = text[match.end():end].strip()
+            # 模板外章节：内容只随全文回写。称谓不记医生自拟的标题，避免把正文写进冻结快照。
+            result.stray = True
+            result.omitted.append(("模板外章节", set(), "存在模板外的自定义章节，内容只随全文回写"))
+            continue
+        if name in result.sections:
+            # 同名章节出现多次：不猜用哪一节，两处都作废。
+            result.sections[name] = None
+            result.reasons[name] = "存在重复章节"
+            continue
         if "【" in body or "】" in body:
-            raise ProjectionError("HIS回写失败：章节标记不完整或位置有歧义")
-        result[name] = value_of(body)
-    return result, onset
+            # 【】错位时本节边界不可信，且别的章节可能藏在本节里，同时记为有无法归属内容。
+            result.sections[name] = None
+            result.reasons[name] = "章节标记不完整或位置有歧义"
+            result.stray = True
+            continue
+        result.sections[name] = value_of(body)
+    if not any(name in template for name in result.sections):
+        # 一个模板章节都没认出来（如通篇自拟标题）：无从逐字段拆分，整体按只回写全文处理。
+        raise ProjectionError("HIS回写失败：未识别规范文书章节")
+    return result
 
 
 def parse_vitals(text: str) -> dict[str, str]:

@@ -38,9 +38,22 @@ class DiagnosisPreviewItem(BaseModel):
     code_type: str | None = None
 
 
+class ProjectionOmission(BaseModel):
+    """部分拆分时被放弃的一项：章节称谓、放弃的回写字段名、原因；不含任何正文内容。"""
+    section: str
+    fields: list[str]
+    reason: str
+
+
 class DiagnosisPreviewResponse(BaseModel):
-    """格式错误独立于待确认主诊断；前端按HIS标识区分回写和纯本地签发。"""
+    """格式错误独立于待确认主诊断；前端按HIS标识区分回写和纯本地签发。
+
+    projection_error：正文一个规范章节都认不出（整份只回写全文）时的原因，否则为 null。
+    record_complete / omitted：按节拆分是否全部成功、被放弃的内容清单（2026-12-04 部分拆分）。
+    """
     diagnoses: list[DiagnosisPreviewItem]
     requires_confirmation: bool
     projection_error: str | None
     his_writeback_required: bool
+    record_complete: bool = True
+    omitted: list[ProjectionOmission] = []
