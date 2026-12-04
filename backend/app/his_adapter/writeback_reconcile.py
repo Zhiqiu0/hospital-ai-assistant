@@ -43,7 +43,9 @@ LOCK_TTL_SECONDS = RECONCILE_INTERVAL_SECONDS
 # 锁中途过期后另一 worker 会对同一批候选并发重投，HIS 收到双份病历。
 # 现在给每轮设截止时间：剩余时间不足一条最坏耗时就收工，剩下的下轮再做，
 # 保证锁绝不会在处理途中过期。
-ROUND_DEADLINE_MARGIN_SECONDS = 60
+# 2026-12-04 合并时放宽到 120s：WS 单条最坏约 80s（写入+刷新各 4 次×10s），
+# 来源连接失效还会换线再来一轮；60s 余量不足以保证锁不在处理途中过期。
+ROUND_DEADLINE_MARGIN_SECONDS = 120
 
 
 async def reconcile_once(deadline: float | None = None) -> int:

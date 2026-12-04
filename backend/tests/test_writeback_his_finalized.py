@@ -148,3 +148,15 @@ async def test_定稿拒收结果照常推给医生频道(monkeypatch):
     assert evt["type"] == "writeback_result"
     assert evt["ok"] is False and evt["status"] == STATUS_HIS_FINALIZED
     assert "病历已签名" in evt["message"]
+
+
+def test_queue_shows_his_finalized_not_success():
+    """叫号列表挑展示状态：失败优先，其次 HIS 已定稿，最后才是成功（2026-12-04 合并补）。"""
+    from app.api.v1.his_queue import _worst_writeback_status
+
+    def ref(*statuses):
+        return {"writeback_records": {f"r:{i}": {"status": s} for i, s in enumerate(statuses)}}
+
+    assert _worst_writeback_status(ref("success", "his_finalized")) == "his_finalized"
+    assert _worst_writeback_status(ref("his_finalized", "write_failed")) == "write_failed"
+    assert _worst_writeback_status(ref("success")) == "success"

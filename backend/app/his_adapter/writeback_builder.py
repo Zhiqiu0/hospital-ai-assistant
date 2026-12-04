@@ -62,7 +62,9 @@ async def _resolve_doctor_code(db: AsyncSession, record_row, his_ref: dict) -> s
     code = (await db.execute(
         select(DoctorCode.code)
         .where(DoctorCode.user_id == signer_id)
-        .order_by(DoctorCode.id)
+        # 按登记时间取「首个」工号（2026-12-04）：DoctorCode.id 是随机 UUID，
+        # 原先按 id 排序实际取到哪个是任意的；created_at 相同时再以 id 兜底保证确定性。
+        .order_by(DoctorCode.created_at, DoctorCode.id)
         .limit(1)
     )).scalar_one_or_none()
     if not code:

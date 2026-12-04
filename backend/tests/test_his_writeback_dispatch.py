@@ -3,7 +3,6 @@
 跨 worker 抢占逻辑：本地有 WS 连接直接执行；无连接广播指令，
 超时无人抢占本地兜底；消费方仅在持有连接时抢占执行。
 """
-import asyncio
 
 import pytest
 

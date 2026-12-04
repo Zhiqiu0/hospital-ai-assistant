@@ -52,6 +52,10 @@ def _worst_writeback_status(his_ref: dict) -> str | None:
     for bad in _WB_FAILURE_ORDER:
         if bad in statuses:
             return bad
+    # HIS 已定稿拒收（40901）：不是故障、不会重试，但也不能显示成成功——
+    # 住院多文书里只要有一份被 HIS 拒收覆盖，医生就该在队列里看到（2026-12-04）。
+    if "his_finalized" in statuses:
+        return "his_finalized"
     if "success" in statuses:
         return "success"
     return (his_ref.get("writeback") or {}).get("status")
