@@ -2,106 +2,18 @@
  * 病历章节/子行写入核心（components/workbench/recordSectionWriter.ts）
  *
  * 2026-06-11 从 qcFieldMaps.ts 拆出，内容零改动。
- * 含：冒号归一化、行级写入、中医诊断合并行拆合、章节级写入（含复合段
- * 结构化合并保护）。快照/撤销/定位逻辑在 recordFieldState.ts。
+ * 含：中医诊断合并行拆合、章节级写入（含复合段结构化合并保护）。
+ * 行级写入底层在 recordLineOps.ts，修复文本规范化在 lineFixSplitter.ts，
+ * 快照/撤销/定位逻辑在 recordFieldState.ts。
  */
 import { COMPOUND_SECTION_PREFIXES, mergeCompoundSectionBody } from './compoundSectionWriter'
+import { writeLineField } from './lineFixSplitter'
 import { FIELD_TO_SECTION, FIELD_TO_LINE_PREFIX } from './qcFieldConstants'
 import { FIELD_NAME_LABEL, NON_WRITABLE_FIELDS } from './qcFieldMeta'
 
-/**
- * 把字符串里的英文冒号统一成中文冒号，便于跨格式匹配。
- *
- * 解决场景：
- *   prompt 模板里写的是 "T:__℃"（英文冒号），但 LLM 实际输出可能是
- *   "T：36.5°C"（中文冒号）或两者混用。前缀匹配时归一化两端，
- *   保证 "T:"、"T："、"T :" 都能命中"T:"前缀。
- */
-export function normalizeColon(s: string): string {
-  return s.replace(/:/g, '：')
-}
-
-/**
- * 在指定章节内"行级"替换/插入。
- *
- * 行为：
- *   - 章节存在 + 前缀行存在  → 按 mode 替换该行
- *       mode='value'      ：替换前缀后的内容（保留前缀）
- *       mode='whole_line' ：整行换成 fix_text（fix_text 自带前缀）
- *   - 章节存在 + 前缀行不存在 → 在章节末尾插入新行
- *   - 章节不存在               → 兜底：在病历末尾追加新章节 + 单行内容
- *   - 取消写入（fixText 为空） + 行存在 → 行内容回滚到 "[未填写，需补充]"
- *   - 取消写入 + 行不存在               → 不动
- */
-function writeLineInSection(
-  content: string,
-  sectionHeader: string,
-  linePrefix: string,
-  fixText: string,
-  mode: 'value' | 'whole_line' = 'value'
-): string {
-  // 1. 找所有章节位置
-  const sectionPattern = /【[^】]+】/g
-  const matches: Array<{ index: number; header: string }> = []
-  let m: RegExpExecArray | null
-  while ((m = sectionPattern.exec(content)) !== null) {
-    matches.push({ index: m.index, header: m[0] })
-  }
-  const sectionIdx = matches.findIndex(s => s.header === sectionHeader)
-
-  // 工具：fix_text 为空时的回滚值（占位符或保留章节模板）
-  const placeholder = '[未填写，需补充]'
-  const trimmedFix = fixText.trim()
-
-  // 2. 章节不存在 → 治本（2026-05-19）：不再兜底追加新章节
-  //
-  // 旧实现把"映射缺失/章节没渲染"的 fix 文本悄悄写到病历末尾创建错误章节，
-  // 是治疗意见/中医诊断/舌脉反复 bug 的根因。
-  // 现在改成返回原 content，由调用方（QCIssuePanel）检测到"没变化"弹提示。
-  if (sectionIdx === -1) {
-    return content
-  }
-
-  // 3. 章节范围内做行级处理
-  const sectionStart = matches[sectionIdx].index
-  const sectionEnd =
-    sectionIdx + 1 < matches.length ? matches[sectionIdx + 1].index : content.length
-  const sectionText = content.slice(sectionStart, sectionEnd)
-  const lines = sectionText.split('\n')
-
-  // 行匹配统一走"归一化冒号 + trim 后 startsWith"，兼容中英文冒号 + 行首空格
-  const normPrefix = normalizeColon(linePrefix)
-  const writeValue = trimmedFix || placeholder
-
-  let replaced = false
-  const newLines = lines.map(line => {
-    if (normalizeColon(line.trim()).startsWith(normPrefix)) {
-      replaced = true
-      return mode === 'whole_line' ? writeValue : linePrefix + writeValue
-    }
-    return line
-  })
-
-  if (replaced) {
-    return content.slice(0, sectionStart) + newLines.join('\n') + content.slice(sectionEnd)
-  }
-
-  // 4. 没找到前缀行：取消写入则不动；否则在章节末尾插入新行
-  if (!trimmedFix) return content
-
-  // 移除章节末尾空行后插入新行
-  while (newLines.length > 1 && !newLines[newLines.length - 1].trim()) {
-    newLines.pop()
-  }
-  newLines.push(mode === 'whole_line' ? trimmedFix : linePrefix + writeValue)
-  // 章节之间保留空行
-  return (
-    content.slice(0, sectionStart) +
-    newLines.join('\n') +
-    '\n' +
-    content.slice(sectionEnd).trimStart()
-  )
-}
+// 2026-12-04：normalizeColon 与行级写入 writeLineInSection 搬到 recordLineOps.ts
+// （本文件超 250 行上限，本次又要加规范化逻辑），这里 re-export normalizeColon 维持既有 import 路径。
+export { normalizeColon } from './recordLineOps'
 
 // 中医诊断合并行 拆/合 逻辑已收口到 domain/medical/tcmDiagnosis.ts
 // （2026-08-21 阶段0：此前本地实现与后端有半角连字符误切、括号优先级相反两处漂移），
@@ -164,13 +76,10 @@ export function writeSectionToRecord(content: string, fieldName: string, fixText
   // 优先级 1：行级写入（中医四诊 / 专项评估子项 / 生命体征）
   const lineConfig = FIELD_TO_LINE_PREFIX[fieldName]
   if (lineConfig) {
-    const lineResult = writeLineInSection(
-      content,
-      lineConfig.section,
-      lineConfig.prefix,
-      fixText,
-      lineConfig.mode || 'value'
-    )
+    // 2026-12-04：先规范化修复文本再写——去掉医生连写的本字段前缀，并把同章节其他
+    // 子行（如中医诊断框里的"西医诊断：…"）拆出来写到各自行上，详见 lineFixSplitter.ts。
+    // 下方章节级兜底仍用原始 fixText，保证"行级章节不存在"时的既有行为不变。
+    const lineResult = writeLineField(content, fieldName, fixText)
     // 2026-06-11 治本：行级目标章节不存在时（如住院"日常病程记录"没有
     // 【治疗意见及措施】，但"注意事项"是独立章节），不再静默放弃，
     // 而是继续往下走章节级定位——同一字段在不同病历类型里粒度不同，
