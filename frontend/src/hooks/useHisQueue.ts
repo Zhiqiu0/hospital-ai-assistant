@@ -26,7 +26,10 @@ export interface HisQueueItem {
   status: string // in_progress / completed
   is_first_visit?: boolean | null
   visited_at?: string | null
-  /** 回写状态：success / skipped / write_failed / refresh_failed / error / null(未触发) */
+  /**
+   * 回写状态：success / skipped / write_failed / refresh_failed / error / null(未触发)
+   * / his_finalized（HIS 中该病历医生已签名定稿、拒绝覆盖；非故障，后端不再重发）
+   */
   writeback_status?: string | null
 }
 
@@ -44,6 +47,31 @@ interface UseHisQueueOptions {
 /** 重连退避：起步 2s，翻倍封顶 30s */
 const RECONNECT_BASE_MS = 2000
 const RECONNECT_MAX_MS = 30000
+
+/**
+ * 从 admit 事件里取「展示字段」（2026-12-04 修复⑨）。
+ *
+ * HIS 客户端每次重连都会把同一就诊号重推一次（reused=True）。此前用事件新建
+ * 整条覆盖，丢了 writeback_status、还把已签发（completed）的接诊改回待接诊，
+ * 之后 refresh() 做 diff 看到 undefined → write_failed 就误判为"断线期间新的
+ * 回写失败"反复弹窗。故事件只允许更新这些展示字段，status / writeback_status /
+ * visited_at 等既有状态一律保留原条目的。值为 undefined（事件没带）的字段也
+ * 不覆盖，免得把已知信息抹成空。
+ */
+function admitDisplayFields(ev: HisQueueEvent): Partial<HisQueueItem> {
+  const fields: Partial<HisQueueItem> = {
+    visit_no: ev.visit_no,
+    patient_name: ev.patient_name,
+    gender: ev.gender,
+    birth_date: ev.birth_date,
+    dept_name: ev.dept_name,
+    is_first_visit: ev.is_first_visit,
+  }
+  // 剔除事件没带的键（undefined），只留真正有值或显式为 null 的
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, v]) => v !== undefined)
+  ) as Partial<HisQueueItem>
+}
 
 export function useHisQueue({ onAdmit, onWritebackResult }: UseHisQueueOptions = {}) {
   const token = useAuthStore(s => s.token)
@@ -108,6 +136,10 @@ export function useHisQueue({ onAdmit, onWritebackResult }: UseHisQueueOptions =
               encounter_id: it.encounter_id,
               ok: false,
               status: bad,
+              // 带上患者标识（修复⑧）：提示里要写明是哪位患者，免得医生开着
+              // B 患者却以为弹的是 B 的回写结果
+              patient_name: it.patient_name,
+              visit_no: it.visit_no,
               message: '连接中断期间有病历回写未成功，请在叫号列表重试',
             })
           }
@@ -149,33 +181,51 @@ export function useHisQueue({ onAdmit, onWritebackResult }: UseHisQueueOptions =
                   return
                 }
                 if (ev.type === 'admit') {
-                  const item: HisQueueItem = {
-                    encounter_id: ev.encounter_id,
-                    visit_no: ev.visit_no,
-                    patient_name: ev.patient_name,
-                    gender: ev.gender,
-                    birth_date: ev.birth_date,
-                    dept_name: ev.dept_name,
+                  const id: string = ev.encounter_id
+                  const display = admitDisplayFields(ev)
+                  // 全新条目才按事件新建：状态固定为待接诊、到达时间取当前
+                  const fresh: HisQueueItem = {
+                    encounter_id: id,
+                    patient_name: '',
+                    ...display,
                     status: 'in_progress',
-                    is_first_visit: ev.is_first_visit,
                     visited_at: new Date().toISOString(),
                   }
-                  // 队列去重插入（重复推送 reused 时刷新条目位置即可）
-                  setItems(prev => [
-                    item,
-                    ...prev.filter(x => x.encounter_id !== item.encounter_id),
-                  ])
-                  // 同步 diff 快照：实时事件已通知过，重连补拉不再重复通知
-                  prevItemsRef.current?.set(item.encounter_id, item)
-                  // 重复推送（医生在 HIS 反复打开）不再横幅打扰
-                  if (!ev.reused) handlersRef.current.onAdmit?.(item)
+                  // 队列合并（修复⑨）：已有条目原地只更新展示字段、保留既有状态与
+                  // 位置（厂商每 ~90 秒重推一次，挪位置会让列表不停跳动）；没有才插到队首
+                  setItems(prev =>
+                    prev.some(x => x.encounter_id === id)
+                      ? prev.map(x => (x.encounter_id === id ? { ...x, ...display } : x))
+                      : [fresh, ...prev]
+                  )
+                  // 同步 diff 快照（同样合并而非覆盖）：实时事件已通知过，重连补拉
+                  // 不再重复通知；保留旧快照的 writeback_status，refresh 才不会误报
+                  const snapOld = prevItemsRef.current?.get(id)
+                  const merged = snapOld ? { ...snapOld, ...display } : fresh
+                  prevItemsRef.current?.set(id, merged)
+                  // 重复推送（医生在 HIS 反复打开 / 厂商客户端重连）不再横幅打扰
+                  if (!ev.reused) handlersRef.current.onAdmit?.(merged)
                   return
                 }
                 if (ev.type === 'writeback_result') {
-                  handlersRef.current.onWritebackResult?.(ev)
-                  // 同步 diff 快照（同 admit：防重连补拉重复通知）
+                  // 后端回写事件不带患者信息：按 encounter_id 从队列快照补上姓名与
+                  // 就诊号（修复⑧），提示才能写明是哪位患者的病历
                   const snap = prevItemsRef.current?.get(ev.encounter_id)
-                  if (snap) snap.writeback_status = ev.status
+                  handlersRef.current.onWritebackResult?.({
+                    ...ev,
+                    patient_name: ev.patient_name ?? snap?.patient_name,
+                    visit_no: ev.visit_no ?? snap?.visit_no,
+                  })
+                  // 同步 diff 快照（同 admit：防重连补拉重复通知）。换成新对象而非
+                  // 原地改：快照对象与 items 状态里的条目是同一引用，原地改会偷改 React 状态
+                  if (snap) {
+                    prevItemsRef.current?.set(ev.encounter_id, {
+                      ...snap,
+                      // 与下方队列条目同口径：成功即视为已签发
+                      status: ev.ok ? 'completed' : snap.status,
+                      writeback_status: ev.status,
+                    })
+                  }
                   // 同步队列条目：成功则标记已签发；无论成败都记录回写状态
                   // （失败的条目在抽屉里显示红色标签 + 重试入口）
                   setItems(prev =>
