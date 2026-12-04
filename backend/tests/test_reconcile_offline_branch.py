@@ -132,7 +132,9 @@ async def test_本进程无连接_重投改走跨worker广播且预计数(async_
 
     dispatched = []
 
-    async def _fake_dispatch(encounter_id, doctor_id, visit_no, record_id=None):
+    async def _fake_dispatch(encounter_id, doctor_id, visit_no, record_id=None,
+                             refresh_only=False):
+        # refresh_only：2026-12-04 新增的「只补刷新」标记（write_failed 场景恒为 False）
         dispatched.append((encounter_id, doctor_id, visit_no, record_id))
 
     monkeypatch.setattr("app.his_adapter.writeback_dispatch.dispatch_writeback",

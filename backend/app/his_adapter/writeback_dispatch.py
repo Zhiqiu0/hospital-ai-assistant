@@ -13,6 +13,11 @@
        skipped，把结果如实告知医生
   无论谁执行，结果都发布到医生的事件频道，工作台 SSE 弹「回写成功/失败」。
 
+指令分两种（2026-12-04）：整份回写（默认）与「只补刷新」（refresh_only=True，
+针对 refresh_failed 的文书，执行端调 send_refresh_only，不再重发整份病历）。
+广播指令里的 refresh_only 字段即区分标记；旧版本 worker 发来的指令没有这个字段，
+按整份回写处理（与旧行为一致）。
+
 启动：main.py lifespan 里每个 worker 起一个 consumer_loop 常驻任务。
 """
 import asyncio
@@ -33,6 +38,7 @@ PREFER_DELAY_SECONDS = 0.5         # 非来源诊室 worker 的让位延迟
 async def dispatch_writeback(
     encounter_id: str, doctor_id: str, visit_no: str,
     record_id: str | None = None,
+    refresh_only: bool = False,
 ) -> None:
     """签发钩子入口（asyncio.create_task 调用，不阻塞签发响应）。
 
@@ -42,12 +48,14 @@ async def dispatch_writeback(
         visit_no:     就诊流水号（用于优先路由回来源诊室）
         record_id:    要回写的那份文书（2026-08-29 粒度下沉：签发/修订钩子
                       精确传本次那份；None 保持旧"最新已签发优先"行为）
+        refresh_only: True=只补发刷新（文书 refresh_failed 时由对账/手动重试传入）
     """
     try:
         req_id = uuid.uuid4().hex
         if his_ws_manager.has_connection():
             # 本 worker 就有连接：直接执行（不广播，无重复执行风险）
-            await _execute_and_report(encounter_id, doctor_id, record_id)
+            await _execute_and_report(encounter_id, doctor_id, record_id,
+                                      refresh_only=refresh_only)
             return
         await his_event_bus.publish(WB_CMD_CHANNEL, {
             "req_id": req_id,
@@ -55,6 +63,8 @@ async def dispatch_writeback(
             "doctor_id": doctor_id,
             "visit_no": visit_no,
             "record_id": record_id,
+            # 「只补刷新」标记：执行端据此选 send_refresh_only 还是整份 send_writeback
+            "refresh_only": bool(refresh_only),
         })
         await asyncio.sleep(CLAIM_WAIT_SECONDS)
         # 本地兜底也用原子抢占（2026-08-11 审计修复）：原先用 is_claimed 只读判断，
@@ -63,7 +73,8 @@ async def dispatch_writeback(
         if await his_event_bus.try_claim(f"his:wb:claim:{req_id}", CLAIM_TTL):
             logger.warning("his_wb.dispatch: 无 worker 抢占，本地兜底 encounter=%s",
                            encounter_id)
-            await _execute_and_report(encounter_id, doctor_id, record_id)
+            await _execute_and_report(encounter_id, doctor_id, record_id,
+                                      refresh_only=refresh_only)
     except Exception:
         # 后台任务的异常没人 await，必须自己兜住记日志，绝不静默丢
         logger.exception("his_wb.dispatch: 派发异常 encounter=%s", encounter_id)
@@ -111,31 +122,43 @@ async def _maybe_execute(cmd: dict) -> None:
             return  # 别的 worker 已抢到
         await _execute_and_report(str(cmd.get("encounter_id", "")),
                                   str(cmd.get("doctor_id", "")),
-                                  cmd.get("record_id") or None)
+                                  cmd.get("record_id") or None,
+                                  refresh_only=bool(cmd.get("refresh_only")))
     except Exception:
         logger.exception("his_wb.consumer: 指令处理异常 cmd=%s", cmd.get("req_id"))
 
 
 async def _execute_and_report(
     encounter_id: str, doctor_id: str, record_id: str | None = None,
+    refresh_only: bool = False,
 ) -> None:
-    """执行回写并把结果发布到医生事件频道（SSE 弹提示）。"""
+    """执行回写并把结果发布到医生事件频道（SSE 弹提示）。
+
+    refresh_only=True 时只补发刷新（send_refresh_only 内部遇到缺信息/状态已变
+    会自行退回整份回写）；否则整份回写。
+    """
     from app.database import AsyncSessionLocal
-    from app.his_adapter.writeback_sender import send_writeback
+    from app.his_adapter.writeback_sender import send_refresh_only, send_writeback
 
     try:
         async with AsyncSessionLocal() as db:
-            result = await send_writeback(db, encounter_id, record_id=record_id)
+            if refresh_only:
+                result = await send_refresh_only(db, encounter_id, record_id)
+            else:
+                result = await send_writeback(db, encounter_id, record_id=record_id)
         ok, status, message = result.ok, result.status, result.message
     except Exception as exc:
         logger.exception("his_wb.execute: 回写异常 encounter=%s", encounter_id)
         ok, status, message = False, "error", str(exc)
 
-    logger.info("his_wb.execute: encounter=%s status=%s ok=%s", encounter_id, status, ok)
+    logger.info("his_wb.execute: encounter=%s status=%s ok=%s refresh_only=%s",
+                encounter_id, status, ok, refresh_only)
     await his_event_bus.publish(f"his:doctor:{doctor_id}", {
         "type": "writeback_result",
         "encounter_id": encounter_id,
         "ok": ok,
-        "status": status,   # success / skipped / write_failed / refresh_failed / error
+        # success / skipped / write_failed / refresh_failed / his_finalized / error
+        # （his_finalized=HIS 已签名定稿拒收，ok=False，前端显示黄色提示）
+        "status": status,
         "message": message,
     })
