@@ -135,3 +135,38 @@ it('his_finalized 走 warning（非红色常驻），且不提供重试', () => 
   expect(canRetryWriteback({ writeback_status: 'success' })).toBe(false)
   expect(canRetryWriteback({ writeback_status: null })).toBe(false)
 })
+
+// ── 住院多文书按「接诊+文书」去重（2026-12-04）──────────────────────────────
+it('通知 key 按接诊+文书；事件缺 record_key 时退回接诊级（兼容旧事件）', () => {
+  expect(writebackNoticeKey('enc-a', 'course_record:1')).not.toBe(
+    writebackNoticeKey('enc-a', 'course_record:2')
+  )
+  expect(writebackNoticeKey('enc-a', undefined)).toBe(writebackNoticeKey('enc-a'))
+})
+
+it('同一接诊 A 文书失败 + B 文书成功：A 的红框仍在', () => {
+  // 用替身记录 key（jsdom 里 antd 关闭动画不移除节点，数 DOM 区分不出"已被关掉"）
+  const notification = {
+    error: vi.fn(),
+    warning: vi.fn(),
+    destroy: vi.fn(),
+  } as unknown as NotificationInstance
+  showWritebackResult({ ...FAIL, record_key: 'admission_note:1' }, notification)
+  showWritebackResult(
+    { ...FAIL, ok: true, status: 'success', record_key: 'course_record:1' },
+    notification
+  )
+  const failKey = vi.mocked(notification.error).mock.calls[0][0].key
+  // B 的成功不得关掉 A 的红框，成功轻提示也不能与 A 的红框同 key
+  expect(notification.destroy).not.toHaveBeenCalledWith(failKey)
+  expect(vi.mocked(message.success).mock.calls[0][0]).not.toMatchObject({ key: failKey })
+})
+
+it('同一份文书后来成功：只关掉这份文书自己的红框', () => {
+  const notification = { destroy: vi.fn() } as unknown as NotificationInstance
+  showWritebackResult(
+    { ...FAIL, ok: true, status: 'success', record_key: 'admission_note:1' },
+    notification
+  )
+  expect(notification.destroy).toHaveBeenCalledWith(writebackNoticeKey('enc-a', 'admission_note:1'))
+})

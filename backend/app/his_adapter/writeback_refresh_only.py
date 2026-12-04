@@ -88,7 +88,7 @@ async def send_refresh_only(
         logger.info("his_writeback.refresh_only: 文书已是 success，跳过 encounter=%s record=%s",
                     encounter_id, key)
         return WritebackResult(ok=True, status="success", his_doc_id=entry.get("his_doc_id"),
-                               message="已回写成功，无需补发刷新")
+                               message="已回写成功，无需补发刷新", record_key=key)
     if status != "refresh_failed":
         # 期间有整份回写改了状态（如修订重推失败成 write_failed）：只刷新会把没写进去
         # 的病历误标成 success，必须按整份回写处理
@@ -126,4 +126,5 @@ async def send_refresh_only(
     await _persist_writeback_status(db, encounter_id, result, key,
                                     extra={"visit_id": visit_id, "record_type": target},
                                     version_no=entry_ver)
+    result.record_key = key  # 供派发事件带给前端（按文书去重通知）
     return result

@@ -34,6 +34,10 @@ class WritebackResult:
     message: str = ""
     his_doc_id: Optional[str] = None
     http_status: Optional[int] = None
+    # 该结果对应的文书状态键 record_type:record_no（与 writeback_records 条目键一致）。
+    # sender / 只补刷新落库后填上，派发事件据此告诉前端是哪份文书的结果；
+    # 拿不到（无文书标识、异常）时为 None，事件里缺省该字段（2026-12-04）。
+    record_key: Optional[str] = None
 
 
 def _coerce_code(raw) -> int:

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/store/authStore'
 import { streamSSE } from '@/services/streamSSE'
 import { reportCaught } from '@/sentry'
+import { mergeWritebackEvent } from './hisWritebackStatus'
 
 /** 今日队列条目（GET /his/queue/today 的 items 元素 / admit 事件字段子集） */
 export interface HisQueueItem {
@@ -31,6 +32,11 @@ export interface HisQueueItem {
    * / his_finalized（HIS 中该病历医生已签名定稿、拒绝覆盖；非故障，后端不再重发）
    */
   writeback_status?: string | null
+  /**
+   * 各文书回写状态 record_type:record_no → status（2026-12-04，住院多文书）：
+   * 今日队列下发、实时事件按 record_key 只更新对应那份；writeback_status 取其中最差
+   */
+  writeback_records?: Record<string, string> | null
 }
 
 /** SSE 事件（admit / writeback_result / connected） */
@@ -217,24 +223,26 @@ export function useHisQueue({ onAdmit, onWritebackResult }: UseHisQueueOptions =
                     visit_no: ev.visit_no ?? snap?.visit_no,
                   })
                   // 同步 diff 快照（同 admit：防重连补拉重复通知）。换成新对象而非
-                  // 原地改：快照对象与 items 状态里的条目是同一引用，原地改会偷改 React 状态
+                  // 原地改：快照对象与 items 状态里的条目是同一引用，原地改会偷改 React 状态。
+                  // 回写状态按文书合并、取最差（2026-12-04）：与 DB 的最差状态同口径，
+                  // 补拉 diff 才不会把"另一份文书仍失败"误报成断线期间的新失败
                   if (snap) {
                     prevItemsRef.current?.set(ev.encounter_id, {
                       ...snap,
                       // 与下方队列条目同口径：成功即视为已签发
                       status: ev.ok ? 'completed' : snap.status,
-                      writeback_status: ev.status,
+                      ...mergeWritebackEvent(snap, ev),
                     })
                   }
-                  // 同步队列条目：成功则标记已签发；无论成败都记录回写状态
-                  // （失败的条目在抽屉里显示红色标签 + 重试入口）
+                  // 同步队列条目：成功则标记已签发；回写状态按文书合并、展示取最差
+                  // （住院多文书时 B 文书成功不会抹掉 A 文书的失败红标与重试入口）
                   setItems(prev =>
                     prev.map(x =>
                       x.encounter_id === ev.encounter_id
                         ? {
                             ...x,
                             status: ev.ok ? 'completed' : x.status,
-                            writeback_status: ev.status,
+                            ...mergeWritebackEvent(x, ev),
                           }
                         : x
                     )

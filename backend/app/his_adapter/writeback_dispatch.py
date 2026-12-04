@@ -140,6 +140,7 @@ async def _execute_and_report(
     from app.database import AsyncSessionLocal
     from app.his_adapter.writeback_sender import send_refresh_only, send_writeback
 
+    record_key = None  # 文书状态键：拿不到（异常/无文书标识）时事件里缺省
     try:
         async with AsyncSessionLocal() as db:
             if refresh_only:
@@ -147,13 +148,14 @@ async def _execute_and_report(
             else:
                 result = await send_writeback(db, encounter_id, record_id=record_id)
         ok, status, message = result.ok, result.status, result.message
+        record_key = result.record_key
     except Exception as exc:
         logger.exception("his_wb.execute: 回写异常 encounter=%s", encounter_id)
         ok, status, message = False, "error", str(exc)
 
     logger.info("his_wb.execute: encounter=%s status=%s ok=%s refresh_only=%s",
                 encounter_id, status, ok, refresh_only)
-    await his_event_bus.publish(f"his:doctor:{doctor_id}", {
+    event = {
         "type": "writeback_result",
         "encounter_id": encounter_id,
         "ok": ok,
@@ -161,4 +163,9 @@ async def _execute_and_report(
         # （his_finalized=HIS 已签名定稿拒收，ok=False，前端显示黄色提示）
         "status": status,
         "message": message,
-    })
+    }
+    if record_key:
+        # 哪份文书的结果（2026-12-04）：住院多文书时前端按「接诊+文书」去重通知、
+        # 按文书维护队列状态，B 文书成功不再关掉 A 文书的失败红框
+        event["record_key"] = record_key
+    await his_event_bus.publish(f"his:doctor:{doctor_id}", event)

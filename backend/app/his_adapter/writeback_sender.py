@@ -97,6 +97,7 @@ async def send_writeback(
         if key:
             await _persist_writeback_status(db, encounter_id, result, key,
                                             version_no=getattr(exc, "version_no", None))
+        result.record_key = key  # 供派发事件带给前端（按文书去重通知）
         return result
     # 连接池护栏（2026-08-11 审计修复）：payload 已读完，后面等 WS ack 最长可达
     # ~80s（10s×3 重发 ×2 条消息），这期间不该占着 asyncpg 连接。提交只读事务
@@ -119,6 +120,7 @@ async def send_writeback(
         extra={"visit_id": payload.get("visit_id"), "record_type": payload.get("record_type")},
         version_no=getattr(payload, "version_no", None),
     )
+    result.record_key = key  # 供派发事件带给前端（按文书去重通知）
     return result
 
 async def _send_payload(

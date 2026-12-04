@@ -149,3 +149,62 @@ it('SSE 回写结果事件按 encounter_id 补上患者姓名与就诊号', asyn
   })
   unmount()
 })
+
+// ── 住院多文书：队列状态按文书维护、展示取最差（2026-12-04）────────────────────
+it('A 文书失败 + B 文书成功事件：队列仍显示失败，补拉也不误报', async () => {
+  dbItems = [{ ...OLD_FAILED, writeback_records: { 'admission_note:1': 'write_failed' } }]
+  const { result, onWritebackResult, unmount } = await setup()
+  act(() => {
+    sse.onEvent!({
+      type: 'writeback_result',
+      encounter_id: 'enc-a',
+      ok: true,
+      status: 'success',
+      record_key: 'course_record:1',
+    })
+  })
+  const a = result.current.items.find(x => x.encounter_id === 'enc-a')!
+  expect(a.writeback_status).toBe('write_failed') // 最差的那份仍是 A 的失败
+  expect(a.writeback_records).toEqual({
+    'admission_note:1': 'write_failed',
+    'course_record:1': 'success',
+  })
+  // 断线重连补拉：DB 最差状态仍是 write_failed，与快照一致 → 不再补发"断线期间失败"
+  dbItems = [
+    {
+      ...OLD_FAILED,
+      writeback_records: { 'admission_note:1': 'write_failed', 'course_record:1': 'success' },
+    },
+  ]
+  await act(async () => {
+    await result.current.refresh()
+  })
+  expect(onWritebackResult).toHaveBeenCalledTimes(1) // 只有实时那一条
+  unmount()
+})
+
+it('A 文书之后补成功：队列转为成功', async () => {
+  dbItems = [{ ...OLD_FAILED, writeback_records: { 'admission_note:1': 'write_failed' } }]
+  const { result, unmount } = await setup()
+  act(() => {
+    sse.onEvent!({
+      type: 'writeback_result',
+      encounter_id: 'enc-a',
+      ok: true,
+      status: 'success',
+      record_key: 'admission_note:1',
+    })
+  })
+  expect(result.current.items[0].writeback_status).toBe('success')
+  unmount()
+})
+
+it('旧事件（不带 record_key）按接诊级整体覆盖，保持旧行为', async () => {
+  dbItems = [{ ...OLD_FAILED, writeback_records: { 'admission_note:1': 'write_failed' } }]
+  const { result, unmount } = await setup()
+  act(() => {
+    sse.onEvent!({ type: 'writeback_result', encounter_id: 'enc-a', ok: true, status: 'success' })
+  })
+  expect(result.current.items[0].writeback_status).toBe('success')
+  unmount()
+})

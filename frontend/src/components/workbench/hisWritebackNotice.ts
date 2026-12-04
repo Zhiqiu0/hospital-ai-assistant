@@ -4,9 +4,10 @@
  * 从 HisQueueDock 拆出（2026-12-04 修复⑧），集中管理回写结果的弹窗规则：
  *   1. 提示必须带患者姓名：回写是后台异步完成的，结果到达时医生往往已经切到
  *      别的患者——不写明是谁，医生会把 A 患者的结果当成当前 B 患者的。
- *   2. 同一接诊只留一条：通知用固定 key（按 encounter_id），状态更新时替换
- *      旧的那条而不是追加；后台自动补发每失败一轮就叠一条红框的问题因此消失。
- *      成功 / 未回写时把该接诊此前的失败通知关掉。
+ *   2. 同一份文书只留一条：通知用固定 key（按「接诊+文书」，事件缺 record_key 时
+ *      退回按接诊），状态更新时替换旧的那条而不是追加；后台自动补发每失败一轮就叠
+ *      一条红框的问题因此消失。成功 / 未回写时只关掉**同一份文书**此前的失败通知——
+ *      住院多文书时 B 文书成功不能关掉 A 文书的失败红框（2026-12-04）。
  *   3. his_finalized（HIS 中该病历医生已签名定稿、拒绝覆盖）不是故障、后端也
  *      不会再重发：走黄色 warning、会自动消失，且不提供重试（重试也会被拒）。
  */
@@ -17,9 +18,13 @@ import type { HisQueueEvent, HisQueueItem } from '@/hooks/useHisQueue'
 /** HIS 已签名定稿、拒绝覆盖的回写状态值（与后端约定） */
 export const HIS_FINALIZED = 'his_finalized'
 
-/** 同一接诊的回写结果通知固定 key：后到的结果替换先到的，不叠加 */
-export function writebackNoticeKey(encounterId: string): string {
-  return `his-writeback-${encounterId}`
+/**
+ * 回写结果通知固定 key：同一份文书后到的结果替换先到的，不叠加。
+ * recordKey（record_type:record_no）缺省时退回接诊级 key，兼容不带文书标识的旧事件
+ * 与手动重试的同步结果。
+ */
+export function writebackNoticeKey(encounterId: string, recordKey?: string | null): string {
+  return recordKey ? `his-writeback-${encounterId}-${recordKey}` : `his-writeback-${encounterId}`
 }
 
 /**
@@ -46,12 +51,12 @@ export function canRetryWriteback(item: Pick<HisQueueItem, 'writeback_status'>):
 
 /** 弹出一条回写结果提示（同一接诊按 key 替换，详见文件头） */
 export function showWritebackResult(ev: HisQueueEvent, notification: NotificationInstance): void {
-  const key = writebackNoticeKey(ev.encounter_id)
+  const key = writebackNoticeKey(ev.encounter_id, ev.record_key)
   const who = patientLabel({ patient_name: ev.patient_name, visit_no: ev.visit_no })
   // 定稿拒绝覆盖：先于 ok 判断——无论后端 ok 标成什么，都按"非故障警示"处理
   if (ev.status === HIS_FINALIZED) {
     notification.warning({
-      key, // 同 key：替换掉该接诊此前的失败红框
+      key, // 同 key：替换掉该文书此前的失败红框
       message: `${who}：HIS 病历已定稿，本次未覆盖`,
       description: 'HIS 中该次病历已签名定稿，本次未覆盖。如需更正请在 HIS 内修订。',
       duration: 15, // 非故障，不常驻；给足阅读时间后自动消失
@@ -60,7 +65,7 @@ export function showWritebackResult(ev: HisQueueEvent, notification: Notificatio
     return
   }
   if (ev.ok) {
-    // 成功：关掉该接诊此前的失败通知，再给轻提示（message 也用同 key 防叠加）
+    // 成功：关掉该文书此前的失败通知，再给轻提示（message 也用同 key 防叠加）
     notification.destroy(key)
     message.success({ key, content: `${who}：病历已自动回写 HIS` })
     return
