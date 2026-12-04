@@ -12,7 +12,7 @@ import logging
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import desc, select
+from sqlalchemy import case, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.encounter import Encounter
@@ -32,7 +32,7 @@ def _parse_record_text(content: Any) -> str:
 
 
 async def _resolve_doctor_code(db: AsyncSession, record_row, his_ref: dict) -> str:
-    """meta.doctor_code：优先带回 HIS 推送的那个工号，但它必须确实属于签发医生本人。
+    """meta.doctor_code：签发医生本人的**主工号**。
 
     责任医师取**签发快照**（2026-08-31 审计 M3·中高）：his_external_ref.doctor_code
     在转科改派时会被就地覆盖，而回写 payload 每次重新组装（对账补投、修订重推都会
@@ -40,11 +40,16 @@ async def _resolve_doctor_code(db: AsyncSession, record_row, his_ref: dict) -> s
     医师就变成了 B。医院的法定病案是 HIS 那一份，署名必须锁定签发瞬间的那个人；
     patient_snapshot.doctor_id 是签发时冻结且进签名哈希的，是权威来源。
 
-    一人多工号（2026-12-04 联调）：全院 12 位医生在 HIS 有多个工号（门诊/住院/助理），
-    HIS 推接诊用的是其中某一个；此前回写固定带签发人「最早登记」的那个，可能与推送的
-    不同，HIS 对不上医生。现在：推送工号在 DoctorCode 表里确实登记在签发医生名下
-    （code 相同且 user_id == 签发医生）就原样带回；否则（改派/他人签发/未登记）仍按
-    签发人首个工号 → 账号 employee_no → 推送工号 的原顺序取。
+    一人多工号（2026-12-04 改回主工号）：同一医生在 HIS 有多个工号，doctor_codes.note
+    为「主工号」的是本人主工号，其余是「附加工号（住院/助理）」。医院硬要求病历上
+    不能出现助理名字，所以**不再**把推送工号原样带回（推送的可能正是助理工号）。
+    取数顺序：
+      1. 签发医生名下工号按「note == 主工号 优先 → created_at → code」排序取第一个
+         （同批导入的工号 created_at 完全相同；以 code 而非随机 UUID 的 id 兜底，
+         保证结果确定）；
+      2. 名下没有任何工号 → 账号 employee_no；
+      3. 仍取不到 → 推送工号；
+      签发快照里没有医生 → 直接用推送工号。
     """
     pushed = his_ref.get("doctor_code") or ""
     snapshot = getattr(record_row, "patient_snapshot", None) if record_row is not None else None
@@ -53,18 +58,13 @@ async def _resolve_doctor_code(db: AsyncSession, record_row, his_ref: dict) -> s
         return pushed
     from app.models.user import DoctorCode, User
 
-    if pushed:
-        owner = (await db.execute(
-            select(DoctorCode.user_id).where(DoctorCode.code == pushed)
-        )).scalar_one_or_none()
-        if owner == signer_id:
-            return pushed
     code = (await db.execute(
         select(DoctorCode.code)
         .where(DoctorCode.user_id == signer_id)
-        # 按登记时间取「首个」工号（2026-12-04）：DoctorCode.id 是随机 UUID，
-        # 原先按 id 排序实际取到哪个是任意的；created_at 相同时再以 id 兜底保证确定性。
-        .order_by(DoctorCode.created_at, DoctorCode.id)
+        # 主工号排最前；用 CASE 而非 note != '主工号'：note 为 NULL 时比较结果也是 NULL，
+        # 而 NULL 在 SQLite 升序排最前、在 PostgreSQL 排最后，两库结果会不一致
+        .order_by(case((DoctorCode.note == "主工号", 0), else_=1),
+                  DoctorCode.created_at, DoctorCode.code)
         .limit(1)
     )).scalar_one_or_none()
     if not code:
@@ -119,7 +119,7 @@ async def build_writeback_payload(
 
     his_ref = encounter.his_external_ref or {}
 
-    # 责任医师工号：推送工号属于签发人本人时原样带回，否则取签发人自己的工号（见函数说明）。
+    # 责任医师工号：签发医生本人主工号（规则见函数说明）。
     doctor_code = await _resolve_doctor_code(db, record_row, his_ref)
     visit_id = his_ref.get("his_visit_no") or encounter.visit_no or ""
     # 回写的 record_type 取**病历自己的类型**（2026-08-13 第五轮审计修复）：

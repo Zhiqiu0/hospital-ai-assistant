@@ -230,11 +230,15 @@ async def _doctor(db, username: str, codes: tuple[str, ...], employee_no: str | 
 
 
 @pytest.mark.asyncio
-async def test_doctor_code_prefers_pushed_code_owned_by_signer(async_db):
-    """一人多工号：推送工号登记在签发医生名下时原样带回，HIS 才能对上是哪位医生。"""
+async def test_doctor_code_ignores_pushed_code_owned_by_signer(async_db):
+    """一人多工号：推送工号即使登记在签发医生名下也不原样带回（可能是助理工号），
+    带签发医生本人的工号（主工号规则详见 test_writeback_doctor_code.py）。"""
     signer = await _doctor(async_db, "multi", ("6069", "16029", "16039"))
     await _store(async_db, "dc-own", _base(), None, doctor_id=signer, doctor_code="16039")
-    assert (await build_writeback_payload(async_db, "dc-own"))["meta"]["doctor_code"] == "16039"
+    # 三个工号都没有主工号标记：按登记时间（库默认 now()，可能跨秒）再按工号取，
+    # 这里只断言不是推送来的那个；确定性取数另见 test_writeback_doctor_code.py
+    code = (await build_writeback_payload(async_db, "dc-own"))["meta"]["doctor_code"]
+    assert code in {"6069", "16029"}
 
 
 @pytest.mark.asyncio
