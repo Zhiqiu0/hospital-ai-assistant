@@ -40,8 +40,15 @@ ERROR_TEXT = {
     40005: "visit_id 无法关联到就诊",
     40006: "nonce 重复（疑似重放）",
     40007: "业务处理失败",  # 具体原因在 ack message 里说明（如医生工号未注册）
+    # HIS 侧专用码（2026-12-04 与厂商约定）：医生已在 HIS 里签名定稿本次就诊病历，
+    # HIS 收到 record_writeback 时不覆盖并回此码。我方自己从不发这个码，
+    # 列在这里只为日志/提示可读（见 writeback_result.finalized_result）。
+    40901: "病历已签名",
     50000: "服务内部错误",
 }
+
+# HIS「已定稿拒收」码：写入阶段收到即判 his_finalized，不当故障重投
+CODE_HIS_FINALIZED = 40901
 
 
 class WsEnvelope(BaseModel):

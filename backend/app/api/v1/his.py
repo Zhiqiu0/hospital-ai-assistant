@@ -135,16 +135,22 @@ async def trigger_writeback(
         ).order_by(MedicalRecord.submitted_at.desc())
     )).scalars().all()
     wbr = (enc.his_external_ref or {}).get("writeback_records") or {}
-    pending = [
-        r for r in recs
-        if (wbr.get(f"{r.record_type}:{r.record_no if r.record_no is not None else '0'}")
-            or {}).get("status") != "success"
-    ]
+
+    def _status(r) -> str | None:
+        """该文书当前的回写状态（键与 writeback_sender._record_key 同构）。"""
+        key = f"{r.record_type}:{r.record_no if r.record_no is not None else '0'}"
+        return (wbr.get(key) or {}).get("status")
+
+    pending = [r for r in recs if _status(r) != "success"]
     targets = pending or recs[:1]
     if targets:
         for r in targets:
+            # refresh_failed 只补发刷新（2026-12-04）：写入已成功，重发整份病历既无意义
+            # 又可能覆盖医生已在 HIS 定稿的病历。his_finalized 仍按整份重推——医生手动
+            # 点重试多半是已在 HIS 撤销定稿；没撤销的话 HIS 会再回 40901，不会覆盖。
             spawn(dispatch_writeback(encounter_id, current_user.id,
-                                     enc.visit_no or "", record_id=r.id),
+                                     enc.visit_no or "", record_id=r.id,
+                                     refresh_only=_status(r) == "refresh_failed"),
                   name=f"writeback:manual:{encounter_id}:{r.id}")
     else:
         # 无已签发文书：保留旧行为兜底（builder 自行择取，通常返回 skipped）
