@@ -249,3 +249,23 @@ async def test_手动重试端点_refresh_failed走只刷新(async_db, monkeypat
         app.dependency_overrides.clear()
     assert res.json()["data"]["count"] == 2
     assert got == {rec_id: True, rec2.id: False}
+
+
+@pytest.mark.asyncio
+async def test_对账本地有连接但非来源连接_走广播(async_db, monkeypatch):
+    """本进程有连接、却不是该就诊的来源连接 → 不就地发，改走广播让来源 worker 执行（2026-12-04 实测补）。"""
+    import app.database as app_db
+    monkeypatch.setattr(app_db, "AsyncSessionLocal", SameSession(async_db))
+    monkeypatch.setattr(wr.his_ws_manager, "has_connection", lambda: True)
+    monkeypatch.setattr(wr.his_ws_manager, "has_visit", lambda v: False)
+    monkeypatch.setattr(wr.settings, "his_writeback_url", "", raising=False)
+    got = []
+
+    async def fake_dispatch(encounter_id, doctor_id, visit_no, record_id=None,
+                            refresh_only=False):
+        got.append(visit_no)
+
+    monkeypatch.setattr("app.his_adapter.writeback_dispatch.dispatch_writeback", fake_dispatch)
+    await mk_candidate(async_db, status="write_failed", visit_no="RC-009")
+    await wr.reconcile_once()
+    assert got == ["RC-009"], "非来源连接所在 worker 必须广播，不能就地发给不相干的诊室"

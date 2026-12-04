@@ -52,8 +52,16 @@ async def dispatch_writeback(
     """
     try:
         req_id = uuid.uuid4().hex
-        if his_ws_manager.has_connection():
-            # 本 worker 就有连接：直接执行（不广播，无重复执行风险）
+        # 本 worker 持有「该就诊的来源连接」才直接执行（2026-12-04 生产实测修正）：
+        # 原先只要本 worker 有任意连接就就地执行，而来源连接若在另一个 worker，
+        # 回写就发到了本 worker 上不相干的诊室连接（实测：推送患者的那台收不到，
+        # 别的诊室收到）。现在本地没有来源连接时一律广播，来源 worker 优先抢占
+        # （其余有连接的 worker 让位 0.5s 兜底），3s 无人抢再本地兜底。
+        # visit_no 为空（无从定位来源）时保持旧行为：本地有连接就直接执行。
+        if his_ws_manager.has_connection() and (
+            not visit_no or his_ws_manager.has_visit(visit_no)
+        ):
+            # 本 worker 就是来源连接所在处：直接执行（不广播，无重复执行风险）
             await _execute_and_report(encounter_id, doctor_id, record_id,
                                       refresh_only=refresh_only)
             return

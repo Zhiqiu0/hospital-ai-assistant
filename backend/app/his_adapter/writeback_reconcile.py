@@ -114,7 +114,12 @@ async def reconcile_once(deadline: float | None = None) -> int:
         # 广播+抢占通道，对账这条路漏接了。
         # 本进程无连接且无 HTTP 回落地址时改走 dispatch 广播：先 +1 计数
         # 保 exhausted 语义（执行成功时 sender 落库会清零计数）。
-        if not his_ws_manager.has_connection() and not settings.his_writeback_url:
+        # 2026-12-04 补：本进程有连接、但不是该就诊的来源连接时也走广播，让来源连接所在
+        # worker 优先执行（与 dispatch_writeback 的路由规则一致），避免发到不相干的诊室。
+        visit = enc.visit_no or ""
+        local_is_source = his_ws_manager.has_connection() and (
+            not visit or his_ws_manager.has_visit(visit))
+        if not local_is_source and not settings.his_writeback_url:
             from app.his_adapter.writeback_dispatch import dispatch_writeback
             async with AsyncSessionLocal() as db:
                 await _mark_reconcile(db, enc.id, key, exhausted=False)
@@ -123,7 +128,7 @@ async def reconcile_once(deadline: float | None = None) -> int:
                 record_id=rec.id, refresh_only=refresh_only,
             )
             processed += 1
-            logger.info("his_wb.reconcile: 本进程无连接，重投已广播跨 worker 执行 "
+            logger.info("his_wb.reconcile: 本进程无来源连接，重投已广播跨 worker 执行 "
                         "encounter=%s record=%s refresh_only=%s", enc.id, key, refresh_only)
             continue
         # 重投：send_writeback / send_refresh_only 都会重新落库该文书状态

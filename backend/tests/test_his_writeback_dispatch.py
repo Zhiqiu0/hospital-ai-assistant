@@ -52,10 +52,36 @@ class _FakeManager:
 async def test_dispatch_local_connection_executes_directly(
     local_bus, executed, monkeypatch
 ):
-    """本 worker 持有 WS 连接 → 直接执行，不广播指令。"""
-    monkeypatch.setattr(wd, "his_ws_manager", _FakeManager(connected=True))
+    """本 worker 持有该就诊的来源连接 → 直接执行，不广播指令。"""
+    monkeypatch.setattr(wd, "his_ws_manager", _FakeManager(connected=True, visits={"V1"}))
+    published: list = []
+
+    async def spy_publish(channel, msg):
+        published.append(msg)
+
+    monkeypatch.setattr(local_bus, "publish", spy_publish)
     await wd.dispatch_writeback("enc1", "doc1", "V1")
     assert executed == [("enc1", "doc1")]
+    assert published == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_local_connection_without_source_broadcasts(
+    local_bus, executed, monkeypatch
+):
+    """本 worker 有连接但不是该就诊的来源连接 → 必须广播让来源 worker 抢（2026-12-04 生产实测）。"""
+    monkeypatch.setattr(wd, "his_ws_manager", _FakeManager(connected=True, visits={"OTHER"}))
+    monkeypatch.setattr(wd, "CLAIM_WAIT_SECONDS", 0.01)
+    published: list = []
+
+    async def spy_publish(channel, msg):
+        published.append(msg)
+
+    monkeypatch.setattr(local_bus, "publish", spy_publish)
+    await wd.dispatch_writeback("enc9", "doc9", "V9")
+    assert published and published[0]["visit_no"] == "V9"
+    # 本测试总线里没有消费者抢占 → 3s（此处 0.01s）后本地兜底执行，结果仍会告知医生
+    assert executed == [("enc9", "doc9")]
 
 
 @pytest.mark.asyncio
