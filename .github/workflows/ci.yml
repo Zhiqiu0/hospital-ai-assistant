@@ -173,7 +173,7 @@ jobs:
         # CI 里没有 letsencrypt 的真证书，用自签的占同样的路径即可。
         run: |
           apk add --no-cache openssl >/dev/null
-          for domain in mediscribe.cn paiju.mediscribe.cn; do
+          for domain in mediscribe.cn paiju.mediscribe.cn anjishiliang.cn; do
             mkdir -p "/etc/letsencrypt/live/$domain"
             openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
               -subj "/CN=$domain" \
