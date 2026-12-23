@@ -22,7 +22,8 @@ jobs:
           DEPLOY_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           DEPLOY_HOST: ${{ secrets.SERVER_HOST }}
           DEPLOY_USER: ${{ secrets.SERVER_USER }}
-          EXPECTED_SHA: "a0809e791a16c1637953a79384728b52c4707d35b2faaf80803c5e0d52ee7471"
+          EXPECTED_SHA: "c703b476317a13b9def7a718ea1c39807d25f1c0e78d1f1733e0a6c7f0f95dcf"
+          PREVIOUS_SHA: "a0809e791a16c1637953a79384728b52c4707d35b2faaf80803c5e0d52ee7471"
         run: |
           set -euo pipefail
           temp=$(mktemp -d)
@@ -30,16 +31,17 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_KEY" > "$temp/key"
           printf '%s ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILy2/IMn1STsfYeHb5QRBzq2gmPRA6UoSjUgGSbg+S2Q\n' "$DEPLOY_HOST" > "$temp/known_hosts"
-          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{64}$ ]]
-          ssh -i "$temp/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" "bash -se -- '$EXPECTED_SHA'" <<'REMOTE'
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{64}$ && "$PREVIOUS_SHA" =~ ^[0-9a-f]{64}$ ]]
+          ssh -i "$temp/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" "$DEPLOY_USER@$DEPLOY_HOST" "bash -se -- '$EXPECTED_SHA' '$PREVIOUS_SHA'" <<'REMOTE'
           set -euo pipefail
           hash="$1"
+          previous="$2"
           source="/home/ubuntu/.private-page-staging/freight-$hash.html"
           dest=/home/ubuntu/pages/freight-reconciliation.html
-          if [ -e "$dest" ]; then
-            printf '%s  %s\n' "$hash" "$dest" | sha256sum -c --status
+          if printf '%s  %s\n' "$hash" "$dest" | sha256sum -c --status; then
             exit 0
           fi
+          printf '%s  %s\n' "$previous" "$dest" | sha256sum -c --status
           printf '%s  %s\n' "$hash" "$source" | sha256sum -c --status
           if grep -Eq '张云伯|曹文娟|张明华|张云杰|DD002C879107' "$source"; then
             exit 1
@@ -47,7 +49,11 @@ jobs:
           pending=$(mktemp /home/ubuntu/pages/.freight-XXXXXX)
           trap 'rm -f "$pending"' EXIT
           install -m 0644 "$source" "$pending"
-          ln "$pending" "$dest"
+          backup=/home/ubuntu/backups/public-pages
+          install -d -m 0700 "$backup"
+          cp -p -- "$dest" "$backup/freight-$previous.html"
+          printf '%s  %s\n' "$previous" "$dest" | sha256sum -c --status
+          mv -T -- "$pending" "$dest"
           rm -f "$source"
           REMOTE
           curl -fsS --retry 3 https://mediscribe.cn/pages/freight-reconciliation.html -o "$temp/live.html"
