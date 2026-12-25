@@ -22,8 +22,8 @@ jobs:
           DEPLOY_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           DEPLOY_HOST: ${{ secrets.SERVER_HOST }}
           DEPLOY_USER: ${{ secrets.SERVER_USER }}
-          EXPECTED_SHA: "e15d06b24de741a9fc07d3d0c961d1ed21070318671c74315bd78aea297f09ba"
-          PREVIOUS_SHA: "73696599f67a654d6044cf49ce95094541a85c75ff9dde0d243ac18be4f999d9"
+          EXPECTED_SHA: "af8871e3333fb7fa3f7399eb08aee02572bf0046a463d882c0f92d950859fc9a"
+          PREVIOUS_SHA: "e15d06b24de741a9fc07d3d0c961d1ed21070318671c74315bd78aea297f09ba"
         run: |
           set -euo pipefail
           temp=$(mktemp -d)
