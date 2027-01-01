@@ -22,7 +22,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           DEPLOY_HOST: ${{ secrets.SERVER_HOST }}
           DEPLOY_USER: ${{ secrets.SERVER_USER }}
-          EXPECTED_SHA: "8229db5880a0e44eecc8a0c513a50748e2c66f2b33ddd9658b9379e371c6e5e0"
+          EXPECTED_SHA: "6b0343896c9f0514945895dc92e9a5dab11544f825611e55730f67e6dee0e98c"
           PREVIOUS_SHA: "1487dfbe5aad306ab92835f893f8e02d073b961e35403fb33400daebe89c8155"
         run: |
           set -euo pipefail
